@@ -8,20 +8,22 @@
 
 ## 1. 这个仓库里有什么
 
-| 目录 | 内容 | 本机能否运行 |
+| 目录 | 内容 | 使用条件 |
 | --- | --- | --- |
 | `docs/` | 系统设计、**算法公式与推导**、文献综述与选型、数据集与评测协议、yudao 集成部署指南、迭代路线、**设备参数清单与采集 SOP**、不足与优化清单 | ✅（Markdown） |
-| `research/` | 三份一手文献检索笔记（`notes-A-hi-and-statistical.md`、`notes-B-dl-rul-and-benchmarks.md`、`notes-C-chinese-practice.md`，含 70+ 条带 DOI/URL 的参考文献，"未核实"条目单独标注）。**已随包内置于 `phm-system/research/`**，保证 `docs/` 里的相对引用成立 | ✅ |
+| `research/` | 三份一手文献检索笔记（`notes-A-hi-and-statistical.md`、`notes-B-dl-rul-and-benchmarks.md`、`notes-C-chinese-practice.md`，含 70+ 条带 DOI/URL 的参考文献，"未核实"条目单独标注）。已随仓库内置，保证 `docs/` 里的相对引用成立 | ✅ |
 | `algo/` | **算法服务与模型实现**（仅依赖 numpy），含仿真数据、单元测试、训练评测流水线、HTTP 服务 | ✅ **已实测运行** |
 | `demo/` | 零依赖离线演示看板（原生 JS + Canvas），复刻截图里的健康管理页并接入真实计算 | ✅ |
 | `yudao/sql/` | 14 张表的建表脚本 + 菜单/权限/字典/演示数据 | 需 MySQL |
 | `yudao/yudao-module-phm/` | Java 模块（Spring Boot 3 + MyBatis-Plus，含内置算法与算法服务客户端） | 需 JDK17 + Maven |
 | `yudao/web/` | Vue3 + Element Plus 前端页面（21 个文件，含健康评分弹窗） | 需 yudao 前端宿主工程 |
 
-> ⚠️ **环境现状（2026-10 实测，决定了交付形态）**：本机已装 **JDK 17.0.20.1 + Maven 3.10.0**、Node/pnpm 可用；但仍有三个硬缺口：
-> ① **工作区没有 yudao 源码仓库**（父 pom 与 `yudao-framework` / `yudao-module-system` / `yudao-server` 不在），模块无法独立编译——Maven 实测报 `Invalid Version Range Request: cn.iocoder.yudao:yudao:pom:${revision}`；
-> ② `~/.m2/repository` 为空（首次构建需联网下载依赖）；③ **本 agent 的命令沙箱无外网**（你本地终端可联网）；
-> ④ 无 MySQL / Redis / git。→ **编译请在可联网终端双击包内 `构建yudao模块.cmd`**（自动下载 yudao、集成模块、跑 mvn 并归类报错）。Python 侧（numpy）已完整跑通并验证。
+> **运行前置条件**
+> ① **Python 侧**：Python 3.9+ 与 numpy 即可运行算法服务与演示看板（无需数据库、无需联网）；
+> ② **Java 侧**：需 JDK 17+（yudao `v2026.09` 版本要求 JDK 25）与 Maven 3.9+，首次构建需联网下载依赖；
+> ③ **完整启动 yudao-server**：还需 MySQL 8 与 Redis，步骤见 [`docs/04-yudao集成与部署指南.md`](docs/04-yudao集成与部署指南.md)。
+>
+> Java 集成由 `构建yudao模块.cmd` 一键完成：自动获取 yudao 源码、集成模块、执行 Maven 构建并按错误类型归类提示。
 
 ---
 
@@ -29,9 +31,9 @@
 
 ### 2.1 只看演示看板（30 秒，无需任何依赖）
 
-**推荐：双击包根目录的 `启动演示看板.cmd`** —— 自动挑选带 numpy 的解释器、启动服务并打开浏览器。
+**推荐：双击仓库根目录的 `启动演示看板.cmd`** —— 自动挑选带 numpy 的解释器、启动服务并打开浏览器。
 
-也可以在命令行启动（`<PHM>` = 解压后的包根目录）：
+也可以在命令行启动（`<PHM>` = 仓库根目录）：
 
 ```powershell
 cd <PHM>\tools
@@ -39,16 +41,15 @@ cd <PHM>\tools
 .\serve.cmd 9200         # 指定端口
 ```
 
-或手工启动（用你自己机器上的 Python）：
+或手工启动（使用带 numpy 的 Python 解释器）：
 
 ```powershell
 cd <PHM>\algo
 python -m phm.serve --port 9100
 ```
 
-> ⚠️ 包内所有 `.cmd` **必须保持纯 ASCII 内容**：cmd.exe 按 OEM 代码页（中文 Windows 是 GBK）解析
-> `.cmd` 文件，写成 UTF-8 中文会导致中文字节被拆成非法命令而启动失败（本项目实际踩过这个坑）。
-> 另外 `.ps1` 默认被 Windows 的执行策略拦截，请用包内的 `.cmd` 包装器（它已带 `-ExecutionPolicy Bypass`）。
+> **脚本约定**：`.cmd` 文件保持纯 ASCII，避免 `cmd.exe` 按 GBK 代码页解析 UTF-8 文本时出错；
+> `.ps1` 脚本建议通过随附的 `.cmd` 包装器执行（包装器已带 `-ExecutionPolicy Bypass`，可绕过默认执行策略限制）。
 
 然后浏览器打开 **<http://127.0.0.1:9100/>**：左侧「健康管理」页就是截图里的布局，
 点任意设备行的 **`健康评分`** 按钮，弹出的「设备健康评分」窗口显示的是**真实计算出来的分数**
@@ -56,9 +57,9 @@ python -m phm.serve --port 9100
 
 ### 2.2 跑算法与单元测试
 
-一键自检：**双击包根目录的 `运行全部自检.cmd`**（7 项检查一次跑完）。
+一键自检：**双击仓库根目录的 `运行全部自检.cmd`**（7 项检查一次跑完）。
 
-手工执行（`python` 为你机器上带 numpy 的解释器）：
+手工执行（`python` 为带 numpy 的解释器）：
 
 ```powershell
 cd <PHM>\algo
@@ -68,7 +69,7 @@ python -m phm.train --dataset cmapss --data-dir datasets/CMAPSS --subset FD001 -
                                                     # 真实 C-MAPSS（需先下载，见 docs/03）
 ```
 
-### 2.3 集成到 yudao（需在你自己的开发机）
+### 2.3 集成到 yudao（需 JDK 与 Maven 环境）
 
 见 **[`docs/04-yudao集成与部署指南.md`](docs/04-yudao集成与部署指南.md)**：模块挂载、SQL 初始化、
 `phm.*` 配置、算法服务启停、页面验证清单与排错表。
@@ -91,13 +92,13 @@ python -m phm.train --dataset cmapss --data-dir datasets/CMAPSS --subset FD001 -
      必须加**共形校准**（校准后 0.950）；
    * 熵权法在**常量指标**上会给出最大权重（经典病态），必须显式置零。
 
-每一步公式、出处与**实测发现的坑**都写在 **[`docs/01-算法设计与公式.md`](docs/01-算法设计与公式.md)**。
+每一步公式、出处与**实测结论及注意事项**都写在 **[`docs/01-算法设计与公式.md`](docs/01-算法设计与公式.md)**。
 
 ---
 
 ## 4. 已实现并**实测验证**的内容
 
-| 能力 | 实现位置 | 验证方式（本机实跑） |
+| 能力 | 实现位置 | 验证方式 |
 | --- | --- | --- |
 | Wiener 线性/非线性 + 首达时间（逆高斯）+ 分位数 | `algo/phm/models/wiener.py` | 15 项单元测试：参数恢复、β 搜索、$\hat\mu$ 方差与理论一致、EM 收敛到池化 MLE、RUL 均值解析核对 |
 | 随机效应 EM 与在线后验更新 | 同上 | 100 台仿真单元上 μ₀ 恢复误差 <20%，且与池化 MLE 解析一致 |
@@ -109,7 +110,7 @@ python -m phm.train --dataset cmapss --data-dir datasets/CMAPSS --subset FD001 -
 | 时域/频域特征 + 单调性/趋势性/鲁棒性筛选 | `algo/phm/features.py` | 纯正弦主频恢复、常数通道被剔除 |
 | numpy 手写 1D-CNN / LSTM / CNN-LSTM + 分位数回归 | `algo/phm/models/nn_numpy.py` | **数值梯度校验**（相对误差 <1e-5）、过拟合单批、端到端优于均值基线 |
 | 训练评测流水线（含共形校准） | `algo/phm/train.py` | 仿真基准 60/40 单元实测（见下表） |
-| 算法 HTTP 服务 + 演示看板 | `algo/phm/serve.py`、`demo/` | 本机起服务并实测各接口 |
+| 算法 HTTP 服务 + 演示看板 | `algo/phm/serve.py`、`demo/` | 起服务并实测各接口 |
 | **参数级偏离度（z-score 热图数据）** | `algo/phm/degradation.py` | 稳健 MAD 标准化、**常量参数显式置 0**（不做除零）、合成数据 top-1 恒为真实退化参数 |
 | **FPT（连续触发）+ K-means 多阶段划分** | 同上 | 单点尖峰不计入、常量序列退化为单阶段、编号按中心升序（1=最健康） |
 | **设备参数库（什么参数值得测）** | `algo/phm/paramspec.py` | 4 族 / 30 参数定义；自动生成 `docs/12` 与 `phm_sensor_seed.sql`（36 测点），`--check` 保证不漂移 |
@@ -142,7 +143,7 @@ RUL 截断 125，点估计=中位数；结果文件 `algo/artifacts/final-benchm
 
 ---
 
-## 4.1 本项目的自动化验收（Lead 端独立复核，均可重跑）
+## 4.1 自动化验收（脚本可重复执行）
 
 | 验收项 | 命令 | 实测结果 |
 | --- | --- | --- |
@@ -154,11 +155,11 @@ RUL 截断 125，点估计=中位数；结果文件 `algo/artifacts/final-benchm
 | **SQL 静态预检** | `python tools/sql_check.py yudao/sql/phm_schema.sql yudao/sql/phm_dict.sql yudao/sql/phm_menu.sql yudao/sql/phm_demo_data.sql yudao/sql/phm_sensor_seed.sql` | 5 个脚本全部通过（14 张表、列数一致、列名存在、JSON 合法、括号配平） |
 | **API 契约漂移检查**（Java 控制器 ↔ docs/05） | `python tools/contract_check.py yudao/yudao-module-phm/src` | Java **34** 条路径 ↔ 契约 **34** 条，双向 0 差异、0 缺 `@PreAuthorize` |
 | **参数派生产物一致性** | `python tools/gen_param_artifacts.py --check` | 4 族 / 30 参数定义 → SQL 36 测点 + `docs/12` 166 行，与参数库**逐字节一致** |
-| **Maven 一键集成脚本** | `tools/integrate_yudao.ps1 -RepoPath <yudao>` | 用合成的假 yudao 仓库实测：正确注册 `<module>`、依赖插在 `dependencyManagement` 之外、二次运行幂等、首次生成 2 个 `.bak` 备份 |
+| **Maven 一键集成脚本** | `tools/integrate_yudao.ps1 -RepoPath <yudao>` | 用合成 yudao 仓库验证：正确注册 `<module>`、依赖插在 `dependencyManagement` 之外、二次运行幂等、首次生成 2 个 `.bak` 备份 |
 | 看板↔算法服务契约 | `python tools/demo_api_check.py`（需服务在跑） | **10 个接口**全部 200 + 参数级偏离度**外部数据模式**校验，字段逐个存在 |
 
-这些脚本都是为本次交付写的，可重复执行；其中 `java_symbol_check.py` 与 `permission_check.py`
-是本项目**实际抓到过真实缺陷**的工具（J2 的 7 行包名错位、3 个菜单冗余按钮、2 张表缺审计列）。
+这些脚本均为本次交付编写、可重复执行；其中 `java_symbol_check.py` 与 `permission_check.py`
+在集成过程中**实际发现并修复了真实缺陷**（7 行包名错位、3 个菜单冗余按钮、2 张表缺审计列）。
 
 ### 4.2 本轮修复的一个真实集成缺陷（值得单独说明）
 
@@ -180,13 +181,13 @@ RUL 同理：带 `series` 时按请求序列做单轨迹拟合，`threshold` **�
 2. [`docs/06-代码规范与包结构.md`](docs/06-代码规范与包结构.md) —— 包结构、16 个枚举、yudao 编码约定；
 3. [`yudao/sql/phm_schema.sql`](yudao/sql/phm_schema.sql) —— 14 张表结构（设备/测点/时序/运行/维保/故障/规则/健康指数/RUL/模型/训练任务/数据集/告警）；
 4. [`docs/08-引用核验记录.md`](docs/08-引用核验记录.md) —— **写论文前必读**：哪些文献已核实到 DOI、哪些条目"勿引用"、三处事实纠正、引用纪律；
-5. [`docs/09-当前待办与分工.md`](docs/09-当前待办与分工.md) —— **当前进度与分工**：我已做完并验证的、只有你能做的（含 Maven 一键集成脚本用法）、待你决策的（含可选改动 A 的精确改法）。
+5. [`docs/09-当前待办与分工.md`](docs/09-当前待办与分工.md) —— **当前进度与待办**：已完成并验证的、需在开发机执行的（含 Maven 一键集成脚本用法）、待决策的（含可选改动的精确改法）。
 
 ---
 
 ## 6. 下一轮可以直接提的修改建议（供参考）
 
-* 健康等级阈值改为**按设备历史分位数标定**（`quantile_thresholds`），或接入你们的专家打分表；
+* 健康等级阈值改为**按设备历史分位数标定**（`quantile_thresholds`），或接入专家打分表；
 * 按 **"最小可维护单元"** 建模（同一型号的激光头/泵组作为一个可修单元），提升可靠性统计功效；
 * 补齐 GB/T 40571-2021 功能集中缺失的 **FMEA** 与**预测性维护可行性分析**模块；
 * 维保/故障由工单**自动触发并回写健康库**（闭环），接入告警自动派单；
@@ -221,6 +222,7 @@ RUL 同理：带 `series` 时按请求序列做单轨迹拟合，`threshold` **�
 - ✅ **演示看板七项增强**：①数据来源徽标（明确"仿真演示"）②评估窗口 30/90/180/365 天
   （后端 `windowDays`）③维度依据可展开 + 数据口径面板 ④设备对比视图（2–3 台雷达/趋势）
   ⑤告警 ↔ 评分联动 ⑥RUL 合并退化阶段与 FPT ⑦评分报告 PNG 导出。
-- ⚠️ **尚未启动 yudao-server**：本机缺 MySQL / Redis；Java 侧只验证到"编译通过"。
+- ⚠️ **尚未启动 yudao-server**：完整运行需 MySQL 8 + Redis；Java 侧当前验证到「编译通过」，
+  运行时联调步骤见 [`docs/04-yudao集成与部署指南.md`](docs/04-yudao集成与部署指南.md)。
 - ⚠️ 演示数字仍来自仿真数据；「维保依从」恒为 100.0 是**口径缺陷 + 理想化仿真**叠加，
   修法与数据拟真路线见 [`docs/13-进一步发展建议.md`](docs/13-进一步发展建议.md) 附录 B。
