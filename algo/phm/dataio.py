@@ -121,66 +121,98 @@ def load_csv_series(path: str | Path, t_col: str = "t", x_col: str = "x",
     return to_series(t, x, feats or None, flags if event_col else None, unit=unit)
 
 
-def compose_degradation(ds: CmapssDataset, informative_only: bool = True,
-                        smooth: int = 5) -> Tuple[Dict[int, np.ndarray], Dict[int, np.ndarray], float]:
-    """把多通道传感器数据融合为**一维退化量**（数据级融合，参考 Liu et al. 2013[TASE] 复合健康指数）.
+def _causal_ma(x: np.ndarray, window: int) -> np.ndarray:
+    """因果滑动平均：只使用当前及更早的观测（在线可用，无未来信息泄漏）.
 
-    步骤::
-
-        1. 通道筛选：取 ``SENSORS`` 中标记为退化敏感的通道（FD001 中 14 个）；
-        2. 方向统一：用训练集各单元"末 10 周期均值 - 首 10 周期均值"的符号确定退化方向；
-        3. z 标准化：用**训练集全体**的均值/标准差（避免信息泄漏）；
-        4. 融合：x_raw = mean_k( sign_k * z_k )，再 5 点滑动平均；
-        5. 归一化：按训练集单元首值归零、末值均值归一，使失效时刻 x≈1。
-
-    Returns
-    -------
-    (train_series, test_series, threshold)
-        ``train_series[uid] = x``（相对各自首值、未截断）；``threshold`` 为训练集失效时刻
-        退化量的均值，作为首达时间(FHT)的阈值 w。
+    与 ``np.convolve(..., mode="same")`` 的居中平滑不同，本实现满足
+    ``y[i] = f(x[0..i])``，因此在任意截断点截断后再处理，与"用全轨迹处理后截断"
+    得到完全一致的前缀 —— 这是校准/评测必须的一致处理方式。
     """
-    names = list(ds.sensor_names)
+    w = max(int(window), 1)
+    if w <= 1 or x.size <= 1:
+        return np.asarray(x, dtype=float).copy()
+    c = np.cumsum(np.concatenate([[0.0], np.asarray(x, dtype=float)]))
+    out = np.empty(x.size, dtype=float)
+    for i in range(x.size):
+        lo = max(0, i - w + 1)
+        out[i] = (c[i + 1] - c[lo]) / float(i + 1 - lo)
+    return out
+
+
+def fusion_stats(train_units, informative_only: bool = True) -> dict:
+    """只用**拟合用**训练单元估计融合统计量（通道/标准化/方向），返回可复用字典."""
     keep_idx = [i for i, s in enumerate(SENSORS) if (s[5] or not informative_only)]
-    # 训练集统计量
-    all_tr = np.vstack([X for _u, _T, X in ds.train_units])
     cols = [3 + i for i in keep_idx]
+    all_tr = np.vstack([X for _u, _T, X in train_units])
     subset = all_tr[:, cols]
     mu = subset.mean(axis=0)
     sd = subset.std(axis=0)
     sd = np.where(sd > 1e-9, sd, 1.0)
-    # 方向
     signs = []
     for j, _i in enumerate(keep_idx):
-        first = np.mean([X[:10, cols[j]].mean() for _u, _T, X in ds.train_units])
-        last = np.mean([X[-10:, cols[j]].mean() for _u, _T, X in ds.train_units])
+        first = np.mean([X[:10, cols[j]].mean() for _u, _T, X in train_units])
+        last = np.mean([X[-10:, cols[j]].mean() for _u, _T, X in train_units])
         signs.append(1.0 if last >= first else -1.0)
-    signs = np.asarray(signs)
+    return {"cols": cols, "mu": mu, "sd": sd, "signs": np.asarray(signs),
+            "smooth": 5, "scale": 1.0}
 
-    def _fuse(X: np.ndarray, first_val: Optional[float] = None) -> np.ndarray:
-        z = (X[:, cols] - mu) / sd
-        raw = (z * signs).mean(axis=1)
-        if smooth > 1 and raw.size >= smooth:
-            k = np.ones(smooth) / smooth
-            raw = np.convolve(raw, k, mode="same")
-            for i in range(min(smooth // 2, raw.size)):
-                raw[i] = float(np.mean(raw[:i + 1]))
-        return raw
+
+def fuse_raw(X: np.ndarray, stats: dict) -> np.ndarray:
+    """原始多通道 → 一维退化量（因果平滑，未做首值归零/尺度归一）."""
+    z = (X[:, stats["cols"]] - stats["mu"]) / stats["sd"]
+    raw = (z * stats["signs"]).mean(axis=1)
+    return _causal_ma(raw, int(stats.get("smooth") or 5))
+
+
+def preprocess_slice(X: np.ndarray, stats: dict, first_val: Optional[float] = None) -> np.ndarray:
+    """对**任意可见历史切片**执行与在线完全一致的预处理（先截断、再处理）.
+
+    ``first_val=None`` 时用切片首点归零（在线首点），否则用给定固定首值。
+    """
+    raw = fuse_raw(X, stats)
+    fv = float(raw[0]) if first_val is None else float(first_val)
+    return (raw - fv) / float(stats.get("scale") or 1.0)
+
+
+def compose_degradation_ex(ds: CmapssDataset, informative_only: bool = True, smooth: int = 5,
+                           train_units=None) -> Tuple[Dict[int, np.ndarray],
+                                                      Dict[int, np.ndarray], float, dict]:
+    """多通道融合为退化量，返回 ``(train_series, test_series, threshold, stats)``.
+
+    ``train_units`` 显式指定**拟合用**单元（默认全部训练单元）。标准化、方向、归一化尺度
+    与阈值都只由这些单元估计；``stats`` 可交给 :func:`preprocess_slice` 处理任意截断切片，
+    保证"校准/在线/测试"三者预处理一致。
+    """
+    units = list(train_units) if train_units is not None else list(ds.train_units)
+    stats = fusion_stats(units, informative_only=informative_only)
+    stats["smooth"] = int(smooth)
 
     train_series: Dict[int, np.ndarray] = {}
     ends = []
-    for uid, _T, X in ds.train_units:
-        raw = _fuse(X)
-        raw = raw - raw[0]                      # 首值归零
+    for uid, _T, X in units:
+        raw = fuse_raw(X, stats)
+        raw = raw - raw[0]
         train_series[uid] = raw
         ends.append(float(raw[-1]))
     scale = float(np.mean(ends)) if ends else 1.0
     scale = scale if abs(scale) > 1e-9 else 1.0
+    stats["scale"] = scale
     for uid in train_series:
         train_series[uid] = train_series[uid] / scale
 
     test_series: Dict[int, np.ndarray] = {}
     for uid, _T, X in ds.test_units:
-        raw = _fuse(X)
-        raw = (raw - raw[0]) / scale
-        test_series[uid] = raw
-    return train_series, test_series, 1.0
+        test_series[uid] = preprocess_slice(X, stats)
+
+    thr = float(np.mean([v[-1] for v in train_series.values()])) if train_series else 1.0
+    thr = max(thr, 1e-6)
+    return train_series, test_series, thr, stats
+
+
+def compose_degradation(ds: CmapssDataset, informative_only: bool = True,
+                        smooth: int = 5, train_units=None
+                        ) -> Tuple[Dict[int, np.ndarray], Dict[int, np.ndarray], float]:
+    """兼容三返回值的包装（见 :func:`compose_degradation_ex`）."""
+    tr, te, thr, _stats = compose_degradation_ex(
+        ds, informative_only=informative_only, smooth=smooth, train_units=train_units)
+    return tr, te, thr

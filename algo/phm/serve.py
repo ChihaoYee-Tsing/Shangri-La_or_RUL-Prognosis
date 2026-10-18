@@ -963,10 +963,24 @@ def predict_rul_from_payload(body: dict, default_threshold: Optional[float] = No
         raise ValueError("缺少 threshold：外部调用必须显式给出与 series.x 同尺度的失效阈值")
     thr = float(thr)
     conf = float(body.get("confidence") or C.DEFAULT_CONFIDENCE)
+    # ---- 模型分派（诚实性修复）----
+    # 请求哪个模型就必须执行哪个模型；不支持的模型直接拒绝，绝不静默换成 Wiener。
+    req_model = str(body.get("degradationModel") or "").strip().upper()
+    req_code = str(body.get("modelCode") or "").strip()
+    _wiener_aliases = {"", "WIENER", "WIENER_NONLINEAR", "WIENER-NL", "WIENER_LINEAR"}
+    if req_model and req_model not in _wiener_aliases:
+        raise ValueError(
+            f"不支持的 degradationModel={req_model}：外部序列接口当前只实现单轨迹 Wiener"
+            f"（WIENER / WIENER_NONLINEAR / WIENER_LINEAR）。CNN/LSTM 等模型缺少可加载的"
+            f"训练权重与服务端推理闭环，本接口拒绝静默回退；请改用演示路径，或先发布带权重的模型。")
+    if req_code and not req_code.lower().startswith("wiener"):
+        raise ValueError(
+            f"modelCode={req_code} 与当前可执行的 Wiener 单轨迹实现不匹配；已拒绝请求（不做静默替换）。")
+    use_linear = (req_model == "WIENER_LINEAR")
     x0 = float(x[0])
     xs = x - x0                                  # Wiener 建模约定：X(0)=0
     thr_s = thr - x0
-    model = WienerModel.fit(t, xs, beta=None)
+    model = WienerModel.fit(t, xs, beta=1.0 if use_linear else None)
     if float(xs[-1]) >= thr_s:
         return {"rulMedian": 0.0, "rulLower": 0.0, "rulUpper": 0.0, "percentiles": {},
                 "degradationModel": "WIENER_NONLINEAR", "source": "request", "partial": True,
@@ -980,8 +994,11 @@ def predict_rul_from_payload(body: dict, default_threshold: Optional[float] = No
         "rulLower": round(max(lo, 0.0), 1), "rulUpper": round(hi_q, 1),
         "percentiles": {k: round(v, 1) for k, v in pct.items()},
         "confidence": conf, "rulUnit": series.get("unit") or "DAY",
-        "failureThreshold": round(thr, 4), "degradationModel": "WIENER_NONLINEAR",
-        "modelCode": "wiener-nl-single-traj", "modelVersion": "v1",
+        "failureThreshold": round(thr, 4),
+        "degradationModel": "WIENER_LINEAR" if use_linear else "WIENER_NONLINEAR",
+        "modelCode": "wiener-linear-single-traj" if use_linear else "wiener-nl-single-traj",
+        "modelVersion": "v1", "requestedModel": req_model or None,
+        "requestedModelCode": req_code or None,
         "params": model.params(), "source": "request", "partial": True,
         "nObs": int(x.size),
         "warning": ("按单条轨迹拟合（无总体先验），漂移估计方差约 σ²/Λ；"
@@ -1005,6 +1022,12 @@ def _model_records() -> List[dict]:
             if key in seen:
                 continue
             seen.add(key)
+            run_dir = mp.parent
+            weight_files = sorted(
+                [q.name for q in run_dir.rglob("*")
+                 if q.suffix.lower() in (".npz", ".pt", ".pth", ".joblib", ".pkl")]
+            ) if run_dir.exists() else []
+            _published = len(weight_files) > 0
             records.append({
                 "modelCode": f"{name}-{data.get('dataset')}-v1",
                 "modelName": {"mean": "均值基线（朴素）", "wiener": "随机效应 Wiener + 首达时间",
@@ -1016,7 +1039,11 @@ def _model_records() -> List[dict]:
                 "deviceCategory": "涡扇发动机" if data.get("dataset") == "cmapss" else "仿真基准",
                 "datasetCode": data.get("subset") or data.get("dataset", "").upper(),
                 "version": "v1",
-                "status": 4, "statusName": "已发布",
+                "status": 4 if _published else 3,
+                "statusName": ("已发布（含可加载权重）" if _published
+                               else "指标已验证 · 未发布权重（仅成绩单，不可在线推理）"),
+                "weightFiles": weight_files,
+                "inferenceReady": _published,
                 "rmse": m.get("rmse"), "mae": m.get("mae"), "score": m.get("score"),
                 "picp": m.get("picp"), "mpiw": m.get("mpiw"),
                 "runId": data.get("runId"),

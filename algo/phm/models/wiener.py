@@ -471,7 +471,11 @@ class RandomEffectsWiener:
     def rul_distribution(self, t_now: float, x_now: float, threshold: float,
                          conf: float = 0.90, n_samples: int = 4000,
                          seed: Optional[int] = 0) -> Dict[str, object]:
-        """RUL 分布：对后验 μ 做蒙特卡洛积分（认知不确定性 σ_μ + 偶然不确定性 σ）.
+        """RUL 分布：对后验 μ 做蒙特卡洛积分，并**显式抽样未来扩散过程**.
+
+        两层不确定性都进入分布：① 认知不确定性（σ_μ，后验 μ 抽样）；② 偶然不确定性
+        （σ，条件于 μ 的逆高斯首达时间抽样）。两者同时计入才能得到正确的区间宽度。
+        
 
         实现细节（重要）：后验 μ 采样采用**截断正态的逆分布函数采样**（约束 μ>0，
         物理上设备必须退化），而不是简单裁剪上下端，避免破坏上尾：
@@ -497,8 +501,18 @@ class RandomEffectsWiener:
         mus = m_post + s_post * norm_ppf(u)
         mus = np.clip(mus, 1e-12, None)
         lam_now = float(lambda_of_t(t_now, self.beta, self.tscale))
-        dls = d / mus
-        t_fail = t_of_lambda(lam_now + dls, self.beta, self.tscale)
+        # 条件于漂移 μ，首达时间服从逆高斯 IG(mean=d/μ, shape=(d/σ)²)：
+        # 这里**抽样**未来 Wiener 扩散导致的首达时间，而不是用确定性的 d/μ。
+        # （Shape=d²/σ² 由 IG 的均值/方差关系 Var=dσ²/μ³ 推出。）
+        means = np.clip(d / mus, 1e-12, None)
+        shape = float((d / max(float(self.sigma), 1e-12)) ** 2)
+        try:
+            deltas = rng.wald(means, shape)
+        except (ValueError, TypeError):
+            deltas = np.asarray([rng.wald(float(m), shape) for m in means], dtype=float)
+        deltas = np.where(np.isfinite(deltas), deltas, means)
+        deltas = np.clip(deltas, 1e-12, None)
+        t_fail = t_of_lambda(lam_now + deltas, self.beta, self.tscale)
         ruls = np.clip(t_fail - t_now, 0.0, None)
         lo_p, hi_p = (1 - conf) / 2, 1 - (1 - conf) / 2
         pct = {f"p{int(p * 100):02d}": float(np.percentile(ruls, p * 100))
@@ -515,7 +529,8 @@ class RandomEffectsWiener:
             "posterior_mu_std": s_post,
             "params": {"mu0": self.mu0, "sigmaMu": self.sigma_mu, "sigma": self.sigma,
                        "beta": self.beta, "tscale": self.tscale,
-                       "muPosterior": m_post, "threshold": threshold},
+                       "muPosterior": m_post, "threshold": threshold,
+                        "futureDiffusionSampled": True},
         }
 
     def params(self) -> Dict[str, float]:

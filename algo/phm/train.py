@@ -33,7 +33,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from phm import config as C
-from phm.dataio import compose_degradation, load_cmapss
+from phm.dataio import compose_degradation, compose_degradation_ex, preprocess_slice, load_cmapss
 from phm.metrics import (alpha_lambda_accuracy, evaluate_rul, mae, nasa_score, picp, rmse)
 from phm.models.particle_filter import ParticleFilterModel
 from phm.models.similarity import SimilarityRulModel
@@ -54,10 +54,30 @@ def load_dataset(args) -> CmapssDataset:
     raise SystemExit(f"未知数据集: {args.dataset}")
 
 
-def build_series(ds: CmapssDataset):
-    """构造退化序列（训练/测试）与失效阈值."""
-    tr, te, thr = compose_degradation(ds)
+def build_series(ds: CmapssDataset, fit_units=None):
+    """构造退化序列（训练/测试）与失效阈值；``fit_units`` 指定拟合用单元."""
+    tr, te, thr, _stats = compose_degradation_ex(ds, train_units=fit_units)
     return tr, te, thr
+
+
+def split_train_units(train_units, cal_ratio: float = 0.3, seed: int = 1):
+    """把训练单元划分为**拟合集 / 校准集**（校准集完全不参与任何拟合）.
+
+    这是标准 split conformal 的前提：校准数据必须独立于训练数据。此前实现是先
+    用全部训练单元拟合模型、再从中抽一部分当校准集，模型已经"见过"校准设备，
+    覆盖保证不成立。
+    """
+    n = len(train_units)
+    if n < 8:
+        raise SystemExit(f"训练单元过少（{n}），无法做独立的拟合/校准划分")
+    rng = np.random.default_rng(seed)
+    n_cal = max(3, int(round(n * float(cal_ratio))))
+    n_cal = min(n_cal, n - 5)
+    idx = rng.choice(n, size=n_cal, replace=False)
+    cal_set = set(int(i) for i in idx)
+    fit_units = [u for i, u in enumerate(train_units) if i not in cal_set]
+    cal_units = [u for i, u in enumerate(train_units) if i in cal_set]
+    return fit_units, cal_units
 
 
 def cycle_axis(X: np.ndarray) -> np.ndarray:
@@ -67,11 +87,24 @@ def cycle_axis(X: np.ndarray) -> np.ndarray:
 # ---------------------------------------------------------------------------
 # 基线：训练集均值
 # ---------------------------------------------------------------------------
-def predict_mean(ds: CmapssDataset, clip: float) -> Dict[str, np.ndarray]:
-    train_last_rul = np.asarray([min(float(T), clip) for _u, T, _X in ds.train_units])
-    mu = float(np.mean(train_last_rul))
+def predict_mean(ds: CmapssDataset, clip: float, seed: int = 0) -> Dict[str, np.ndarray]:
+    """公平的"均值基线"：预测训练单元**按测试截断协议构造的 RUL 标签均值**.
+
+    ⚠️ 修复记录（真实缺陷）：原实现用 ``mean(min(完整寿命, clip))``，而仿真寿命
+    最短也 > clip，于是基线恒等于 125 —— 等于用一个"永远预测截断上限"的弱基线
+    夸大模型提升。现在按与测试单元相同的截断分布（``U(0.40, 0.95)``，至少 10 点）
+    构造训练标签，再取均值，才是 RUL 任务上可比的朴素基线。
+    """
+    rng = np.random.default_rng(seed)
+    labels = []
+    for _uid, _T, X in ds.train_units:
+        life = int(X.shape[0])
+        cut = int(max(10, min(life - 1, round(life * rng.uniform(0.40, 0.95)))))
+        labels.append(float(min(life - cut, clip)))
+    mu = float(np.mean(labels)) if labels else float(clip)
     pred = np.full(len(ds.test_units), mu)
-    return {"pred": pred, "lower": pred, "upper": pred, "note": f"训练集平均寿命 {mu:.1f}"}
+    return {"pred": pred, "lower": pred, "upper": pred,
+            "note": f"训练集按测试截断协议构造的 RUL 标签均值 {mu:.1f}（{len(labels)} 台）"}
 
 
 # ---------------------------------------------------------------------------
@@ -79,9 +112,11 @@ def predict_mean(ds: CmapssDataset, clip: float) -> Dict[str, np.ndarray]:
 # ---------------------------------------------------------------------------
 def predict_wiener(ds: CmapssDataset, tr: Dict[int, np.ndarray], te: Dict[int, np.ndarray],
                    thr: float, clip: float, conf: float = C.DEFAULT_CONFIDENCE,
-                   nonlinear: bool = True) -> Tuple[Dict[str, np.ndarray], RandomEffectsWiener]:
+                   nonlinear: bool = True, fit_units=None
+                   ) -> Tuple[Dict[str, np.ndarray], RandomEffectsWiener]:
+    units = list(fit_units) if fit_units is not None else list(ds.train_units)
     trajs = []
-    for uid, T, _X in ds.train_units:
+    for uid, T, _X in units:
         t = cycle_axis(_X)
         x = tr[uid]
         if x.size >= 5:
@@ -132,14 +167,16 @@ def predict_pf(ds: CmapssDataset, te: Dict[int, np.ndarray], thr: float, clip: f
 # 相似度匹配
 # ---------------------------------------------------------------------------
 def predict_similarity(ds: CmapssDataset, tr: Dict[int, np.ndarray], te: Dict[int, np.ndarray],
-                       clip: float, tail: int = 20, conf: float = C.DEFAULT_CONFIDENCE) -> Dict[str, np.ndarray]:
+                       clip: float, tail: int = 20, conf: float = C.DEFAULT_CONFIDENCE,
+                       fit_units=None) -> Dict[str, np.ndarray]:
+    units = list(fit_units) if fit_units is not None else list(ds.train_units)
     trajs = []
-    for uid, T, X in ds.train_units:
+    for uid, T, X in units:
         t = cycle_axis(X)
         x = tr[uid]
         if x.size >= tail + 5:
             trajs.append((t, x))
-    model = SimilarityRulModel.from_trajectories(trajs, tail=tail, metric="euclidean")
+    model = SimilarityRulModel.from_trajectories(trajs, tail=tail, metric="dtw")
     preds, lows, ups = [], [], []
     for uid, T, X in ds.test_units:
         t = cycle_axis(X)
@@ -152,14 +189,14 @@ def predict_similarity(ds: CmapssDataset, tr: Dict[int, np.ndarray], te: Dict[in
         except ValueError:
             preds.append(float(clip)); lows.append(0.0); ups.append(float(clip))
     return {"pred": np.asarray(preds), "lower": np.asarray(lows), "upper": np.asarray(ups),
-            "note": f"历史库 {len(trajs)} 条，尾长 {tail}，欧氏距离 + 高斯核加权"}
+            "note": f"历史库 {len(trajs)} 条（仅拟合单元），尾长 {tail}，DTW + 高斯核加权"}
 
 
 # ---------------------------------------------------------------------------
 # 深度学习模型（numpy 手写，见 phm/models/nn_numpy.py）
 # ---------------------------------------------------------------------------
-def _standardize_channels(ds: CmapssDataset):
-    all_tr = np.vstack([X for _u, _T, X in ds.train_units])
+def _standardize_channels(train_units):
+    all_tr = np.vstack([X for _u, _T, X in train_units])
     mu = all_tr.mean(axis=0)
     sd = all_tr.std(axis=0)
     sd = np.where(sd > 1e-9, sd, 1.0)
@@ -183,17 +220,18 @@ def build_windows(X: np.ndarray, window: int, clip: float, mu, sd) -> Tuple[np.n
 
 def predict_nn(ds: CmapssDataset, clip: float, window: int, epochs: int, lr: float,
                batch_size: int, hidden: int, dropout: float, arch: str, seed: int = 0,
-               val_ratio: float = 0.2) -> Dict[str, np.ndarray]:
+               val_ratio: float = 0.2, fit_units=None) -> Dict[str, np.ndarray]:
     from phm.models import nn_numpy as nn          # 延迟导入：无该模块时给出清晰报错
-    mu, sd = _standardize_channels(ds)
+    units = list(fit_units) if fit_units is not None else list(ds.train_units)
+    mu, sd = _standardize_channels(units)
     # 按 unit 划分训练/验证，避免同一台设备同时出现在两侧
-    uids = [u for u, _T, _X in ds.train_units]
+    uids = [u for u, _T, _X in units]
     rng = np.random.default_rng(seed)
     perm = rng.permutation(len(uids))
     n_val = max(1, int(round(len(uids) * val_ratio)))
     val_ids = {uids[i] for i in perm[:n_val]}
     Xtr, ytr, Xva, yva = [], [], [], []
-    for uid, T, X in ds.train_units:
+    for uid, T, X in units:
         feats, labels = build_windows(X, window, clip, mu, sd)
         if uid in val_ids:
             Xva.append(feats); yva.append(labels)
@@ -237,10 +275,17 @@ def _re_point(re_model: RandomEffectsWiener, t: np.ndarray, x: np.ndarray, thr: 
     return float(min(float(res["median"]), clip))
 
 
-def conformal_calibration(ds: CmapssDataset, tr: Dict[int, np.ndarray], thr: float, clip: float,
+def conformal_calibration(cal_units, stats: dict, thr: float, clip: float,
                           re_model: RandomEffectsWiener, conf: float = 0.9,
-                          cal_ratio: float = 0.3, seed: int = 1) -> Dict[str, float]:
-    """分裂共形校准：用训练单元**模拟测试协议**（随机截断）得到残差分位数 q.
+                          seed: int = 1) -> Dict[str, float]:
+    """标准 split conformal：校准集**完全不参与拟合**，且"先截断、再因果预处理".
+
+    ⚠️ 修复记录（真实缺陷 ×2）：
+    1. 此前从训练单元里抽校准集，但这些设备已参与模型/标准化/阈值拟合（非独立数据），
+       不满足可交换性前提；现在校准集由 :func:`split_train_units` 独立留出。
+    2. 此前先对**完整寿命轨迹**做居中平滑再截断，而在线只有截断后的历史（未来观测泄漏、
+       卷积末端补零边界差异）；现在先截断原始数据，再用 :func:`preprocess_slice`
+       做因果预处理，与真实在线预测完全一致。
 
     理论依据：Vovk et al. 的共形预测（conformal prediction）；在 RUL 上的应用见
     Javanmardi & Hüllermeier, arXiv:2212.14612（保形化的 RUL 预测，给出覆盖保证）。
@@ -252,18 +297,15 @@ def conformal_calibration(ds: CmapssDataset, tr: Dict[int, np.ndarray], thr: flo
     这一步解决了一个真实且常见的工程缺陷：解析/Wiener 区间通常只反映**参数不确定性**，
     不含模型误差，实测覆盖率常远低于名义置信水平（本项目在仿真数据上实测原始 PICP≈0.23）。
     """
-    uids = [u for u, _T, _X in ds.train_units]
     rng = np.random.default_rng(seed)
-    n_cal = max(3, int(round(len(uids) * cal_ratio)))
-    idx = rng.choice(len(uids), size=min(n_cal, len(uids)), replace=False)
     scores = []
-    for i in np.sort(idx):
-        uid, T, X = ds.train_units[i]
-        x = tr[uid]
-        cut = int(max(5, rng.uniform(0.30, 0.95) * T))
-        t = cycle_axis(X)[:cut]
-        pred = _re_point(re_model, t, x[:cut], thr, clip)
-        y = float(min(T - cut, clip))
+    for uid, _T, X in cal_units:
+        life = int(X.shape[0])
+        cut = int(max(10, min(life - 1, round(life * rng.uniform(0.40, 0.95)))))
+        x_cut = preprocess_slice(X[:cut], stats)   # 先截断原始数据，再因果预处理
+        t_cut = np.arange(1, cut + 1, dtype=float)
+        pred = _re_point(re_model, t_cut, x_cut, thr, clip)
+        y = float(min(life - cut, clip))           # 与测试标签同定义
         scores.append(abs(y - pred))
     scores = np.asarray(scores, dtype=float)
     n = scores.size
@@ -297,6 +339,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--calibrate", action="store_true", default=True,
                     help="对 Wiener 区间做分裂共形校准（默认开启）")
     ap.add_argument("--no-calibrate", dest="calibrate", action="store_false")
+    ap.add_argument("--cal-ratio", type=float, default=0.3,
+                    help="校准集占训练单元比例（校准集不参与任何拟合）")
     ap.add_argument("--quick", action="store_true", help="快速模式（小样本 + 少 epoch）")
     ap.add_argument("--out", default=None, help="结果输出目录（默认 artifacts/<时间戳>）")
     ap.add_argument("--no-nn", action="store_true", help="跳过深度学习模型（无对应模块时自动跳过）")
@@ -310,10 +354,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     t0 = time.time()
     ds = load_dataset(args)
-    tr, te, thr = build_series(ds)
+    # 三分：拟合 / 校准 / 测试。校准集不参与模型、标准化、方向、尺度与阈值拟合。
+    fit_units, cal_units = split_train_units(ds.train_units, cal_ratio=args.cal_ratio,
+                                             seed=args.seed + 1)
+    tr, te, thr, fusion_stats = compose_degradation_ex(ds, train_units=fit_units)
     y_true = np.clip(np.asarray(ds.test_rul, dtype=float), 0, args.clip)
-    print(f"[数据] 训练单元 {len(ds.train_units)}，测试单元 {len(ds.test_units)}，"
-          f"通道 {ds.n_sensors}，阈值 w={thr:.3f}，用时 {time.time() - t0:.1f}s")
+    print(f"[数据] 训练单元 {len(ds.train_units)} = 拟合 {len(fit_units)} + 校准 {len(cal_units)}；"
+          f"测试单元 {len(ds.test_units)}，通道 {ds.n_sensors}，阈值 w={thr:.3f}，"
+          f"用时 {time.time() - t0:.1f}s")
 
     wanted = (["mean", "wiener", "pf", "similarity", "cnn", "lstm", "cnn_lstm"]
               if args.model == "all" else [m.strip() for m in args.model.split(",") if m.strip()])
@@ -329,12 +377,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         results["mean"] = _score("mean", r, y_true)
         predictions["mean"] = r["pred"].tolist()
     if "wiener" in wanted or "pf" in wanted:
-        r, re_model = predict_wiener(ds, tr, te, thr, args.clip, conf=args.confidence)
+        r, re_model = predict_wiener(ds, tr, te, thr, args.clip, conf=args.confidence,
+                                     fit_units=fit_units)
         if "wiener" in wanted:
             results["wiener"] = _score("wiener", r, y_true)
             predictions["wiener"] = r["pred"].tolist()
         if args.calibrate and re_model is not None:
-            cal = conformal_calibration(ds, tr, thr, args.clip, re_model, conf=args.confidence)
+            cal = conformal_calibration(cal_units, fusion_stats, thr, args.clip, re_model,
+                                        conf=args.confidence)
             lo = np.clip(r["pred"] - cal["q"], 0.0, args.clip)
             up = np.clip(r["pred"] + cal["q"], 0.0, args.clip)
             r_cal = dict(r, lower=lo, upper=up,
@@ -343,13 +393,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                f"名义覆盖 {args.confidence:.0%}）"))
             results["wiener+conformal"] = _score("wiener+conformal", r_cal, y_true)
             results["wiener+conformal"]["conformal"] = cal
+            cal["nFitUnits"] = len(fit_units)
+            cal["calibrationUnitsDisjoint"] = True
+            cal["causalPreprocess"] = True
             predictions["wiener+conformal"] = r["pred"].tolist()
         if "pf" in wanted and re_model is not None:
             rp = predict_pf(ds, te, thr, args.clip, re_model, conf=args.confidence)
             results["pf"] = _score("pf", rp, y_true)
             predictions["pf"] = rp["pred"].tolist()
     if "similarity" in wanted:
-        r = predict_similarity(ds, tr, te, args.clip, conf=args.confidence)
+        r = predict_similarity(ds, tr, te, args.clip, conf=args.confidence, fit_units=fit_units)
         results["similarity"] = _score("similarity", r, y_true)
         predictions["similarity"] = r["pred"].tolist()
     for arch in ("cnn", "lstm", "cnn_lstm"):
@@ -357,7 +410,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             continue
         try:
             r = predict_nn(ds, args.clip, args.window, args.epochs, args.lr, args.batch_size,
-                           args.hidden, args.dropout, arch, seed=args.seed)
+                           args.hidden, args.dropout, arch, seed=args.seed, fit_units=fit_units)
         except ImportError as exc:
             print(f"[跳过] {arch}: {exc}")
             continue

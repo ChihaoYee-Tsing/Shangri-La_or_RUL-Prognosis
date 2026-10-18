@@ -162,3 +162,32 @@ class TestPredictRulFromPayload(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+class TestModelDispatchIsExplicit(unittest.TestCase):
+    """评审意见 #4：请求不支持的模型必须报错拒绝，不能静默换成 Wiener。"""
+
+    def _series(self):
+        t = list(range(60))
+        x = [0.001 * i * i for i in range(60)]
+        return {"t": t, "x": x}
+
+    def test_unknown_degradation_model_is_rejected(self):
+        with self.assertRaises(ValueError) as ctx:
+            predict_rul_from_payload({"series": self._series(), "threshold": 10.0,
+                                      "degradationModel": "CNN"})
+        self.assertIn("不支持的 degradationModel", str(ctx.exception))
+
+    def test_non_wiener_model_code_is_rejected(self):
+        with self.assertRaises(ValueError):
+            predict_rul_from_payload({"series": self._series(), "threshold": 10.0,
+                                      "modelCode": "cnn-published"})
+
+    def test_wiener_linear_is_executed_as_linear(self):
+        res = predict_rul_from_payload({"series": self._series(), "threshold": 10.0,
+                                        "degradationModel": "WIENER_LINEAR"})
+        self.assertEqual(res["degradationModel"], "WIENER_LINEAR")
+        self.assertEqual(res["requestedModel"], "WIENER_LINEAR")
+
+    def test_wiener_nonlinear_is_default_and_reported(self):
+        res = predict_rul_from_payload({"series": self._series(), "threshold": 10.0})
+        self.assertEqual(res["degradationModel"], "WIENER_NONLINEAR")

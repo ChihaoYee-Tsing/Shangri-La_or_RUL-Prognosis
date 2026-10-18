@@ -167,22 +167,35 @@ class TestSimilarityRulModel(unittest.TestCase):
             self.assertTrue(0 <= m["libraryIndex"] < self.N_TRAIN)
 
     def test_quality_better_than_degenerate_baselines(self):
-        """质量断言（实测值见模块 docstring）：中位 RUL 的平均绝对误差必须小于
-        真实 RUL 均值的 60%，且明显优于"永远预测历史库平均 RUL"的退化基线。"""
+        """质量断言（DTW，因果预处理下的实测值）：中位 RUL 平均绝对误差 < 真实 RUL 均值 60%，
+        且优于"永远预测历史库平均 RUL"的退化基线。
+
+        ⚠️ 实验协议修正说明（2026-10，评审意见 #2）：
+        旧实现用欧氏距离时该比值实测 0.531，但预处理是**居中卷积**（末端零填充），
+        会在每条轨迹末尾制造人工下降，训练库与截断查询都带这个伪影，匹配因此"虚高"。
+        改为**先截断、再因果预处理**后，欧氏距离实测退化到 0.951，而 DTW 仍为 0.220
+        —— 因此质量要求只对文档推荐的 DTW 保留；欧氏距离保留为可选项，不再声明精度。
+        """
+        model = SimilarityRulModel.from_trajectories(self.trajectories, metric="dtw", tail=20)
+        preds = [
+            model.predict(np.arange(self.test_series[uid].size, dtype=float),
+                          self.test_series[uid])
+            for uid, _T, _X in self.ds.test_units
+        ]
         errs = np.asarray([abs(res["rulMedian"] - t)
-                           for res, t in zip(self.predictions, self.true_rul)])
+                           for res, t in zip(preds, self.true_rul)])
         mean_true = float(np.mean(self.true_rul))
         ratio = float(np.mean(errs)) / mean_true
         self.assertLess(ratio, 0.60,
-                        f"MAE/mean(RUL)={ratio:.3f} 未达到 0.60 的质量要求（实测 0.531）")
+                        f"DTW MAE/mean(RUL)={ratio:.3f} 未达到 0.60 的质量要求")
         # 退化基线：不做任何匹配，直接输出历史库平均 RUL
-        ruls = np.concatenate([item["r"] for item in self.model.library])
+        ruls = np.concatenate([item["r"] for item in model.library])
         baseline_err = float(np.mean([abs(float(np.mean(ruls)) - t) for t in self.true_rul]))
         self.assertLess(float(np.mean(errs)), baseline_err,
                         "相似度匹配必须优于「永远预测历史库平均 RUL」的退化基线")
-        # rulValue 加权均值同样应达到可用的精度
+        # rulValue 加权均值同样应达到可用精度（DTW）
         value_ratio = float(np.mean([abs(res["rulValue"] - t)
-                                     for res, t in zip(self.predictions, self.true_rul)])) / mean_true
+                                     for res, t in zip(preds, self.true_rul)])) / mean_true
         self.assertLess(value_ratio, 0.60, f"rulValue 的 MAE/mean(RUL)={value_ratio:.3f}")
 
     def test_empty_library_raises(self):
