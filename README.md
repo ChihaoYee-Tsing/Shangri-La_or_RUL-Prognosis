@@ -1,0 +1,226 @@
+# 设备健康度评估与寿命预测系统（PHM）— 实验室中控系统扩展
+
+面向 **芋道源码 ruoyi-vue-pro（yudao）** 技术栈的设备健康管理（PHM）模块：
+把现有实验室中控系统（[http://82.157.175.77:8083/](http://82.157.175.77:8083/)）里
+「维保管理 → 健康管理 → 健康评分」的 **"功能开发中"占位**，做成**依据论文、可解释、可验证**的真实功能。
+
+---
+
+## 1. 这个仓库里有什么
+
+| 目录 | 内容 | 本机能否运行 |
+| --- | --- | --- |
+| `docs/` | 系统设计、**算法公式与推导**、文献综述与选型、数据集与评测协议、yudao 集成部署指南、迭代路线、**设备参数清单与采集 SOP**、不足与优化清单 | ✅（Markdown） |
+| `research/` | 三份一手文献检索笔记（`notes-A-hi-and-statistical.md`、`notes-B-dl-rul-and-benchmarks.md`、`notes-C-chinese-practice.md`，含 70+ 条带 DOI/URL 的参考文献，"未核实"条目单独标注）。**已随包内置于 `phm-system/research/`**，保证 `docs/` 里的相对引用成立 | ✅ |
+| `algo/` | **算法服务与模型实现**（仅依赖 numpy），含仿真数据、单元测试、训练评测流水线、HTTP 服务 | ✅ **已实测运行** |
+| `demo/` | 零依赖离线演示看板（原生 JS + Canvas），复刻截图里的健康管理页并接入真实计算 | ✅ |
+| `yudao/sql/` | 14 张表的建表脚本 + 菜单/权限/字典/演示数据 | 需 MySQL |
+| `yudao/yudao-module-phm/` | Java 模块（Spring Boot 3 + MyBatis-Plus，含内置算法与算法服务客户端） | 需 JDK17 + Maven |
+| `yudao/web/` | Vue3 + Element Plus 前端页面（21 个文件，含健康评分弹窗） | 需 yudao 前端宿主工程 |
+
+> ⚠️ **环境现状（2026-10 实测，决定了交付形态）**：本机已装 **JDK 17.0.20.1 + Maven 3.10.0**、Node/pnpm 可用；但仍有三个硬缺口：
+> ① **工作区没有 yudao 源码仓库**（父 pom 与 `yudao-framework` / `yudao-module-system` / `yudao-server` 不在），模块无法独立编译——Maven 实测报 `Invalid Version Range Request: cn.iocoder.yudao:yudao:pom:${revision}`；
+> ② `~/.m2/repository` 为空（首次构建需联网下载依赖）；③ **本 agent 的命令沙箱无外网**（你本地终端可联网）；
+> ④ 无 MySQL / Redis / git。→ **编译请在可联网终端双击包内 `构建yudao模块.cmd`**（自动下载 yudao、集成模块、跑 mvn 并归类报错）。Python 侧（numpy）已完整跑通并验证。
+
+---
+
+## 2. 快速开始
+
+### 2.1 只看演示看板（30 秒，无需任何依赖）
+
+**推荐：双击包根目录的 `启动演示看板.cmd`** —— 自动挑选带 numpy 的解释器、启动服务并打开浏览器。
+
+也可以在命令行启动（`<PHM>` = 解压后的包根目录）：
+
+```powershell
+cd <PHM>\tools
+.\serve.cmd              # 默认 9100
+.\serve.cmd 9200         # 指定端口
+```
+
+或手工启动（用你自己机器上的 Python）：
+
+```powershell
+cd <PHM>\algo
+python -m phm.serve --port 9100
+```
+
+> ⚠️ 包内所有 `.cmd` **必须保持纯 ASCII 内容**：cmd.exe 按 OEM 代码页（中文 Windows 是 GBK）解析
+> `.cmd` 文件，写成 UTF-8 中文会导致中文字节被拆成非法命令而启动失败（本项目实际踩过这个坑）。
+> 另外 `.ps1` 默认被 Windows 的执行策略拦截，请用包内的 `.cmd` 包装器（它已带 `-ExecutionPolicy Bypass`）。
+
+然后浏览器打开 **<http://127.0.0.1:9100/>**：左侧「健康管理」页就是截图里的布局，
+点任意设备行的 **`健康评分`** 按钮，弹出的「设备健康评分」窗口显示的是**真实计算出来的分数**
+（仪表盘 + 维度雷达图 + 主要扣分项 + 健康趋势），不再有"开发中"。
+
+### 2.2 跑算法与单元测试
+
+一键自检：**双击包根目录的 `运行全部自检.cmd`**（7 项检查一次跑完）。
+
+手工执行（`python` 为你机器上带 numpy 的解释器）：
+
+```powershell
+cd <PHM>\algo
+python -m unittest discover -s tests -t . -v        # 270 项单元测试（含数值梯度校验）
+python -m phm.train --dataset synthetic --quick     # 训练+评测流水线（仿真基准）
+python -m phm.train --dataset cmapss --data-dir datasets/CMAPSS --subset FD001 --model all
+                                                    # 真实 C-MAPSS（需先下载，见 docs/03）
+```
+
+### 2.3 集成到 yudao（需在你自己的开发机）
+
+见 **[`docs/04-yudao集成与部署指南.md`](docs/04-yudao集成与部署指南.md)**：模块挂载、SQL 初始化、
+`phm.*` 配置、算法服务启停、页面验证清单与排错表。
+
+---
+
+## 3. 方法论：为什么这样设计（三条硬结论）
+
+1. **实验室设备没有高频振动数据**。绝大多数设备只有运行时长、启停次数、温湿度、维保记录、故障历史。
+   因此主线是 **① 可靠性统计（事件驱动）＋ ② 组合赋权多指标评价（指标驱动）**，
+   深度学习 RUL 作为"数据具备时"的可插拔升级路径。依据见 `docs/02`、`research/notes-C`。
+2. **单台设备算不出寿命，必须聚合 + 处理右删失**。单台故障 0~3 次时威布尔拟合统计功效极低；
+   未故障设备若不作为删失样本计入，MTBF 会被严重低估；且**只有形状参数 β>1（耗损期）才允许外推寿命**，
+   β≤1 时应输出"不具备耗损性退化特征"而不是硬报一个数字。见 `phm/reliability.py`。
+3. **必须用论文里正确的模型与正确的统计量**。例如：
+   * 单条退化轨迹的漂移估计 $\hat\mu$ 的方差是 $\sigma^2/\Lambda$ —— 漂移不显著时单机 MLE 会算出**负的退化率**，
+     所以采用**随机效应 Wiener + EM + 在线贝叶斯更新**（Si et al. 2011 EJOR；Wang 2010 JMVA）；
+   * RUL 分布 $=d/\mu$ 是**重尾**的，**点估计必须用中位数**，不能用均值；
+   * 解析区间只含参数不确定性，实测覆盖率只有 **0.225**（名义 0.90），
+     必须加**共形校准**（校准后 0.950）；
+   * 熵权法在**常量指标**上会给出最大权重（经典病态），必须显式置零。
+
+每一步公式、出处与**实测发现的坑**都写在 **[`docs/01-算法设计与公式.md`](docs/01-算法设计与公式.md)**。
+
+---
+
+## 4. 已实现并**实测验证**的内容
+
+| 能力 | 实现位置 | 验证方式（本机实跑） |
+| --- | --- | --- |
+| Wiener 线性/非线性 + 首达时间（逆高斯）+ 分位数 | `algo/phm/models/wiener.py` | 15 项单元测试：参数恢复、β 搜索、$\hat\mu$ 方差与理论一致、EM 收敛到池化 MLE、RUL 均值解析核对 |
+| 随机效应 EM 与在线后验更新 | 同上 | 100 台仿真单元上 μ₀ 恢复误差 <20%，且与池化 MLE 解析一致 |
+| 粒子滤波 SIR | `algo/phm/models/particle_filter.py` | 线性退化下与解析解对照 |
+| 相似度匹配（欧氏/DTW） | `algo/phm/models/similarity.py` | DTW 对时间伸缩的鲁棒性、分位数有序性 |
+| 健康指数：AHP + 熵权组合赋权 + 模糊综合 + 马氏距离/PCA | `algo/phm/health_index.py` | 常量列熵权为 0 的回归测试、CR 一致性、权重下限、融合公式 |
+| 低频五维评分（运行/维保/故障/环境/性能） | 同上 | 故障 5 次 vs 0 次的维度得分对比、缺失维度降级 |
+| 可靠性：威布尔（含右删失）、MTBF/MTTR/可用度、NHPP、浴缸阶段 | `algo/phm/reliability.py` | β/η 恢复 <5%、**右删失使 MTBF 变大**的对比断言 |
+| 时域/频域特征 + 单调性/趋势性/鲁棒性筛选 | `algo/phm/features.py` | 纯正弦主频恢复、常数通道被剔除 |
+| numpy 手写 1D-CNN / LSTM / CNN-LSTM + 分位数回归 | `algo/phm/models/nn_numpy.py` | **数值梯度校验**（相对误差 <1e-5）、过拟合单批、端到端优于均值基线 |
+| 训练评测流水线（含共形校准） | `algo/phm/train.py` | 仿真基准 60/40 单元实测（见下表） |
+| 算法 HTTP 服务 + 演示看板 | `algo/phm/serve.py`、`demo/` | 本机起服务并实测各接口 |
+| **参数级偏离度（z-score 热图数据）** | `algo/phm/degradation.py` | 稳健 MAD 标准化、**常量参数显式置 0**（不做除零）、合成数据 top-1 恒为真实退化参数 |
+| **FPT（连续触发）+ K-means 多阶段划分** | 同上 | 单点尖峰不计入、常量序列退化为单阶段、编号按中心升序（1=最健康） |
+| **设备参数库（什么参数值得测）** | `algo/phm/paramspec.py` | 4 族 / 30 参数定义；自动生成 `docs/12` 与 `phm_sensor_seed.sql`（36 测点），`--check` 保证不漂移 |
+
+**仿真基准实测结果**（`python -m phm.train --dataset synthetic --n-train 60 --n-test 40 --model all --epochs 8`，
+RUL 截断 125，点估计=中位数；结果文件 `algo/artifacts/final-benchmark/metrics.json`）：
+
+| 模型 | RMSE | MAE | NASA Score | α-λ@0.1 | PICP | MPIW |
+| --- | --- | --- | --- | --- | --- | --- |
+| 均值基线（朴素） | 61.73 | 49.30 | 229397.7 | 0.300 | — | — |
+| 随机效应 Wiener + FHT | 30.73 | 21.68 | 6206.3 | 0.375 | 0.225 | 5.1 |
+| Wiener + **共形校准** | 30.73 | 21.68 | 6206.3 | 0.375 | **0.950** | 86.2 |
+| 粒子滤波 (SIR) | 37.31 | 27.10 | 14956.2 | 0.350 | 0.350 | 18.7 |
+| 相似度匹配 | 55.74 | 43.35 | 44254.7 | 0.225 | 0.300 | 25.9 |
+| **1D-CNN**（Li 2018 风格） | **21.88** | 17.43 | **397.5** | 0.250 | — | — |
+| LSTM | 23.41 | 17.36 | 514.6 | 0.350 | — | — |
+| CNN-LSTM | 22.00 | **17.08** | 448.9 | 0.300 | — | — |
+
+**读表要点（诚实解读）**：
+1. 深度模型在该仿真基准上优于统计模型（CNN 21.88 vs Wiener 30.73），这与文献一致——
+   仿真数据是多通道同步退化、噪声结构平稳，正是数据驱动方法的理想场景；
+   **但真实实验室低频设备数据下结论可能相反**（样本少、维度低），必须用真实数据复现后再下结论。
+2. **Wiener 的解析区间严重欠覆盖**（PICP 0.225，名义 0.90）——因为解析区间只含参数不确定性、
+   不含模型误差；共形校准后 PICP=0.950（小校准集 18 台导致轻微过覆盖，MPIW 偏宽 86.2）。
+   这条对比本身就是本项目最重要的工程发现之一。
+3. **Score 必须与 RMSE 成对报告**：Score 对"高估 RUL"是指数级惩罚，单个离群点即可主导总分。
+
+> **这些数字来自 `phm.simulate` 的仿真数据，只证明流水线正确、模型排序合理，不是论文指标。**
+> 真实 C-MAPSS 的复现协议与记录表见 [`docs/03-数据集与评测协议.md`](docs/03-数据集与评测协议.md)。
+
+---
+
+## 4.1 本项目的自动化验收（Lead 端独立复核，均可重跑）
+
+| 验收项 | 命令 | 实测结果 |
+| --- | --- | --- |
+| Python 单元测试 | `python -m unittest discover -s tests -t .` | **Ran 270 tests — OK**（含 CNN/LSTM/CNN-LSTM 全部 300 个参数的**中心差分梯度校验**，最大相对误差 2.1e-6；以及算法服务外部数据路径 16 项回归） |
+| 全模型训练评测 | `python -m phm.train --dataset synthetic --n-train 60 --n-test 40 --model all --epochs 8` | 上表 8 个模型全部跑通（123 s） |
+| Java 跨文件符号一致性 | `python tools/java_symbol_check.py yudao/yudao-module-phm/src` | 143 文件、0 重名类、0 缺失 import、0 package/目录不一致、0 命名空间错位 |
+| Java↔SQL 权限一致性 | `python tools/permission_check.py <src> yudao/sql/phm_menu.sql` | Java 15 个权限标识 = 菜单 15 个，**0 缺失（无 403 风险）、0 冗余** |
+| **Java 类型解析**（预检 `cannot find symbol`） | `python tools/java_type_check.py yudao/yudao-module-phm/src` | 143 文件、**509 个类型引用、0 处未解析**（首版 6 处误报已核实并修正检查器） |
+| **SQL 静态预检** | `python tools/sql_check.py yudao/sql/phm_schema.sql yudao/sql/phm_dict.sql yudao/sql/phm_menu.sql yudao/sql/phm_demo_data.sql yudao/sql/phm_sensor_seed.sql` | 5 个脚本全部通过（14 张表、列数一致、列名存在、JSON 合法、括号配平） |
+| **API 契约漂移检查**（Java 控制器 ↔ docs/05） | `python tools/contract_check.py yudao/yudao-module-phm/src` | Java **34** 条路径 ↔ 契约 **34** 条，双向 0 差异、0 缺 `@PreAuthorize` |
+| **参数派生产物一致性** | `python tools/gen_param_artifacts.py --check` | 4 族 / 30 参数定义 → SQL 36 测点 + `docs/12` 166 行，与参数库**逐字节一致** |
+| **Maven 一键集成脚本** | `tools/integrate_yudao.ps1 -RepoPath <yudao>` | 用合成的假 yudao 仓库实测：正确注册 `<module>`、依赖插在 `dependencyManagement` 之外、二次运行幂等、首次生成 2 个 `.bak` 备份 |
+| 看板↔算法服务契约 | `python tools/demo_api_check.py`（需服务在跑） | **10 个接口**全部 200 + 参数级偏离度**外部数据模式**校验，字段逐个存在 |
+
+这些脚本都是为本次交付写的，可重复执行；其中 `java_symbol_check.py` 与 `permission_check.py`
+是本项目**实际抓到过真实缺陷**的工具（J2 的 7 行包名错位、3 个菜单冗余按钮、2 张表缺审计列）。
+
+### 4.2 本轮修复的一个真实集成缺陷（值得单独说明）
+
+**问题**：Java 的 `PhmAlgorithmClient` 会带**真实设备数据**（`dimScores`/`features`/`series`/`rule`）调用算法服务；
+而原始下 `serve.py` 只认 `deviceId`，会回退到内置的 9 台**仿真设备**去算分——于是**仿真分数会覆盖真实分数**。
+
+**修复**：新增 `_external_payload()` 判定 + `evaluate_external_payload()`：
+请求一旦携带外部数据就**只按请求计算、绝不查询演示设备**，并返回 `partial`/`missingDims`/`note`
+（Java 的 `mergeAlgoResult` 只覆盖非空字段，因此缺失维度不会污染 Java 结果）。
+权重优先级 `rule.weights` → `rule.dimWeights` → `rule.ahpMatrix` → 默认 AHP，**单台设备不启用熵权**（需要多设备样本矩阵）。
+RUL 同理：带 `series` 时按请求序列做单轨迹拟合，`threshold` **必填**（缺失直接返回业务错误码，不用演示阈值兜底，避免尺度静默错配），
+并返回"单轨迹方差约 σ²/Λ"的诚实告警。契约细节见 [`docs/05`](docs/05-API契约.md) §7.1/§7.2，回归测试 `algo/tests/test_serve_payload.py`。
+
+---
+
+## 5. 与本项目契约相关的五个文件（改动前必读）
+
+1. [`docs/05-API契约.md`](docs/05-API契约.md) —— Java / Vue / Python 三方唯一接口契约（含 §7.1/§7.2 的"演示模式 vs 外部数据模式"）；
+2. [`docs/06-代码规范与包结构.md`](docs/06-代码规范与包结构.md) —— 包结构、16 个枚举、yudao 编码约定；
+3. [`yudao/sql/phm_schema.sql`](yudao/sql/phm_schema.sql) —— 14 张表结构（设备/测点/时序/运行/维保/故障/规则/健康指数/RUL/模型/训练任务/数据集/告警）；
+4. [`docs/08-引用核验记录.md`](docs/08-引用核验记录.md) —— **写论文前必读**：哪些文献已核实到 DOI、哪些条目"勿引用"、三处事实纠正、引用纪律；
+5. [`docs/09-当前待办与分工.md`](docs/09-当前待办与分工.md) —— **当前进度与分工**：我已做完并验证的、只有你能做的（含 Maven 一键集成脚本用法）、待你决策的（含可选改动 A 的精确改法）。
+
+---
+
+## 6. 下一轮可以直接提的修改建议（供参考）
+
+* 健康等级阈值改为**按设备历史分位数标定**（`quantile_thresholds`），或接入你们的专家打分表；
+* 按 **"最小可维护单元"** 建模（同一型号的激光头/泵组作为一个可修单元），提升可靠性统计功效；
+* 补齐 GB/T 40571-2021 功能集中缺失的 **FMEA** 与**预测性维护可行性分析**模块；
+* 维保/故障由工单**自动触发并回写健康库**（闭环），接入告警自动派单；
+* 引入 **Conformal 按类别校准**、Deep Ensembles 不确定性、删失数据下的序数回归（LSTM-OR）；
+* 接入真实数据后重训 CNN-LSTM，并用 `docs/03` 的记录表填论文指标。
+
+完整路线见 [`docs/07-迭代路线与待办.md`](docs/07-迭代路线与待办.md)。
+
+---
+
+## 8. 开源仓库（GitHub）
+
+仓库地址：<https://github.com/ChihaoYee-Tsing/Shangri-La_or_RUL-Prognosis>
+
+- **首次推送**：双击根目录 **`推送github.cmd`** —— 自动 `git init` → 配置 remote → 提交 → `push`；
+  需先安装 Git（`winget install -e --id Git.Git`，装完重开终端）。
+- **只打印将执行的命令**：`推送github.cmd -DryRun`
+- 详细说明（认证方式 / 日常更新 / 仓库设置 / 常见错误）：[`docs/14-GitHub仓库发布与协作指南.md`](docs/14-GitHub仓库发布与协作指南.md)
+- **CI**：`.github/workflows/ci.yml` —— Python 270 项单测 + 契约/权限/SQL/参数产物一致性 + 前端 JS 语法与绘图断言。
+- 文档导航：[`docs/README.md`](docs/README.md)
+
+仓库已按开源惯例整理：`README.md`、`LICENSE`（MIT）、`.gitignore`（排除 `dist/`、`artifacts/`、`yudao-src/`、
+`_incoming/`、`algo/datasets/` 等）、`.gitattributes`（`.cmd/.ps1` 固定 CRLF，其余 LF）、
+`.github/workflows/ci.yml`。
+
+## 9. 最近进展（2026-10-18）
+
+- ✅ **Java 模块首次编译通过**：`mvn -pl yudao-module-phm -am compile` → **BUILD SUCCESS**
+  （yudao `v2026.09` / JDK 25 / Spring Boot 4.1.1）。过程中修复的版本差异：Maven `groupId` 由
+  `cn.iocoder.yudao` 改为 `cn.iocoder.boot`（集成脚本已自适应）、EasyExcel → FastExcel
+  (`cn.idev.excel`)、`ExcelUtils.write` 参数顺序、MapStruct 与 Lombok `@Builder` 的继承字段冲突。
+- ✅ **演示看板七项增强**：①数据来源徽标（明确"仿真演示"）②评估窗口 30/90/180/365 天
+  （后端 `windowDays`）③维度依据可展开 + 数据口径面板 ④设备对比视图（2–3 台雷达/趋势）
+  ⑤告警 ↔ 评分联动 ⑥RUL 合并退化阶段与 FPT ⑦评分报告 PNG 导出。
+- ⚠️ **尚未启动 yudao-server**：本机缺 MySQL / Redis；Java 侧只验证到"编译通过"。
+- ⚠️ 演示数字仍来自仿真数据；「维保依从」恒为 100.0 是**口径缺陷 + 理想化仿真**叠加，
+  修法与数据拟真路线见 [`docs/13-进一步发展建议.md`](docs/13-进一步发展建议.md) 附录 B。

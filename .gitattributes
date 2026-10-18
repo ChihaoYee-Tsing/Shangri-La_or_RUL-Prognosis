@@ -1,0 +1,16 @@
+* text=auto eol=lf
+
+# Windows 脚本保持 CRLF（cmd.exe / PowerShell 5.1 对行尾敏感）
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# 二进制
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.xlsx binary
+*.docx binary
+*.pptx binary
+*.pdf binary
