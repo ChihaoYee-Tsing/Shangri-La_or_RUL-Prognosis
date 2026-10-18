@@ -220,15 +220,19 @@ RUL 同理：带 `series` 时按请求序列做单轨迹拟合，`threshold` **�
 
 仓库地址：<https://github.com/ChihaoYee-Tsing/Shangri-La_or_RUL-Prognosis>
 
-- **首次推送**：双击根目录 **`推送github.cmd`** —— 自动 `git init` → 配置 remote → 提交 → `push`；
+- **首次推送**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1` —— 自动 `git init` → 配置 remote → 提交 → `push`；
   需先安装 Git（`winget install -e --id Git.Git`，装完重开终端）。
-- **只打印将执行的命令**：`推送github.cmd -DryRun`
+- **只打印将执行的命令**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -DryRun`
 - 详细说明（认证方式 / 日常更新 / 仓库设置 / 常见错误）：[`docs/14-GitHub仓库发布与协作指南.md`](docs/14-GitHub仓库发布与协作指南.md)
 - **CI**：`.github/workflows/ci.yml` —— Python 270 项单测 + 契约/权限/SQL/参数产物一致性 + 前端 JS 语法与绘图断言。
-- **发布新版本**：双击 `发布Release.cmd`（先 `-DryRun` 预览）→ 打 annotated tag 并推送 → 按提示在网页创建 Release；
+- **发布新版本**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\create_release.ps1`（先 `-DryRun` 预览）→ 打 annotated tag 并推送 → 按提示在网页创建 Release；
   本版发布说明已备好：[`docs/releases/v1.2.0.md`](docs/releases/v1.2.0.md)，流程见
   [`docs/15-GitHub-Releases发布说明.md`](docs/15-GitHub-Releases发布说明.md)。
 - 文档导航：[`docs/README.md`](docs/README.md)
+
+**仓库整洁约定**：根目录只保留 4 个交付脚本（`启动演示看板.cmd`、`运行全部自检.cmd`、
+`构建yudao模块.cmd`、`集成到yudao仓库.cmd`）；其余工具/发布/上传类脚本统一放在 `tools/`，
+不在项目根目录生成辅助 `.cmd`。
 
 仓库已按开源惯例整理：`README.md`、`LICENSE`（MIT）、`.gitignore`（排除 `dist/`、`artifacts/`、`yudao-src/`、
 `_incoming/`、`algo/datasets/` 等）、`.gitattributes`（`.cmd/.ps1` 固定 CRLF，其余 LF）、

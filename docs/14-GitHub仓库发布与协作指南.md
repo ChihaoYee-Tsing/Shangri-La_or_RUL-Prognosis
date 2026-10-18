@@ -14,7 +14,7 @@
 
 ## 2. 首次推送（推荐：双击脚本）
 
-双击仓库根目录的 **`推送github.cmd`**，等价于：
+运行仓库内的 `tools/push_github.ps1`（或根目录 `推送github.cmd` 若存在），等价于：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1
@@ -79,7 +79,7 @@ git config --get http.proxy
 
 ```powershell
 # A. 一键：自动读取系统代理并写入仓库级配置（推荐）
-推送github.cmd -UseSystemProxy
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -UseSystemProxy
 
 # B. 手工指定（端口按你的代理改）
 cd <PHM>

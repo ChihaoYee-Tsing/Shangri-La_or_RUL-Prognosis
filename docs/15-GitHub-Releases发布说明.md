@@ -53,7 +53,7 @@ gh release create v1.2.0 --title "v1.2.0 · 演示看板七项增强 + Java 模�
   "dist/PHM-项目提交包-v0.1/汇报文档-设备健康度评估与寿命预测系统-阶段汇报.docx"
 ```
 
-> 本仓库提供一键脚本：`推送github.cmd` 的姊妹脚本 `tools/create_release.ps1`
+> 本仓库提供一键脚本 **`tools/create_release.ps1`**
 > （`-DryRun` 可先看会执行什么；正式执行会自动打 tag + 推送并打印网页创建链接）。
 
 ## 3. 版本号怎么定（语义化版本，阶段交付用 0.x / 1.x）
