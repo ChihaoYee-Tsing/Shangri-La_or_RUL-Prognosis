@@ -4,13 +4,20 @@
 
   Usage:
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -UseSystemProxy
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -Proxy http://127.0.0.1:7890
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -ClearProxy
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -DryRun
-    powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -RepoUrl <url> -Branch main
+
+  Notes:
+    * "Recv failure: Connection was reset" on push usually means GitHub:443 is reset by the
+      network. If a local proxy (Clash / V2Ray / etc.) is running, use -UseSystemProxy or -Proxy.
+    * git does NOT read the Windows system proxy by default, so it must be configured here.
 
   Exit codes:
     0  success (or DryRun printed)
     2  git not installed
-    3  push failed (auth / non-fast-forward)
+    3  push failed (auth / non-fast-forward / network)
 #>
 param(
     [string]$RepoUrl = 'https://github.com/ChihaoYee-Tsing/Shangri-La_or_RUL-Prognosis.git',
@@ -18,6 +25,9 @@ param(
     [string]$Message = 'chore: initial commit - PHM (health assessment + RUL) with demo dashboard, algorithms, yudao module and docs',
     [string]$UserName  = 'ChihaoYee-Tsing',
     [string]$UserEmail = 'ChihaoYee-Tsing@users.noreply.github.com',
+    [string]$Proxy = '',
+    [switch]$UseSystemProxy,
+    [switch]$ClearProxy,
     [switch]$DryRun
 )
 
@@ -39,17 +49,39 @@ if (-not $gitCmd) {
 }
 Info ((& git --version) -join ' ')
 
+# ---- resolve proxy (git does not use the Windows system proxy automatically) ----
+$effectiveProxy = ''
+if ($ClearProxy) {
+    $effectiveProxy = ''
+} elseif ($Proxy) {
+    $effectiveProxy = $Proxy
+} elseif ($UseSystemProxy) {
+    $reg = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
+    if ($reg -and $reg.ProxyEnable -eq 1 -and $reg.ProxyServer) {
+        $srv = [string]$reg.ProxyServer
+        if ($srv -match '://') { $effectiveProxy = $srv } else { $effectiveProxy = 'http://' + $srv }
+        Info ('system proxy detected: ' + $effectiveProxy)
+    } else {
+        Write-Host '[WARN] -UseSystemProxy given but no enabled system proxy was found.' -ForegroundColor Yellow
+    }
+}
+
 Step 'plan'
 Info ('repo root : ' + $Root)
 Info ('remote    : ' + $RepoUrl)
 Info ('branch    : ' + $Branch)
 Info ('commit    : ' + $Message)
+Info ('proxy     : ' + $(if ($effectiveProxy) { $effectiveProxy } else { '(none)' }))
 
 if ($DryRun) {
     Step 'DryRun - commands that would run'
     Info ('git init -b ' + $Branch)
     Info ('git config user.name ' + $UserName)
     Info ('git config user.email ' + $UserEmail)
+    if ($effectiveProxy) {
+        Info ('git config http.proxy ' + $effectiveProxy)
+        Info ('git config https.proxy ' + $effectiveProxy)
+    }
     Info ('git remote add origin ' + $RepoUrl)
     Info 'git add -A'
     Info ('git commit -m "' + $Message + '"')
@@ -80,7 +112,22 @@ $email = (& git config user.email)
 if (-not $email) { & git config user.email $UserEmail; Info ('set user.email = ' + $UserEmail) }
 & git config core.quotepath false | Out-Null
 
-# 3) remote
+# 3) proxy (repo-local)
+Step 'configure proxy'
+if ($ClearProxy) {
+    & git config --unset http.proxy 2>$null
+    & git config --unset https.proxy 2>$null
+    Info 'proxy cleared (repo-local)'
+} elseif ($effectiveProxy) {
+    & git config http.proxy $effectiveProxy
+    & git config https.proxy $effectiveProxy
+    Info ('http.proxy  = ' + $effectiveProxy)
+    Info ('https.proxy = ' + $effectiveProxy)
+} else {
+    Info 'no proxy configured'
+}
+
+# 4) remote
 Step 'configure remote origin'
 $remotes = @(& git remote)
 if ($remotes -contains 'origin') {
@@ -91,7 +138,7 @@ if ($remotes -contains 'origin') {
     Info 'origin added'
 }
 
-# 4) stage + commit
+# 5) stage + commit
 Step 'stage files'
 & git add -A
 $pending = (& git status --porcelain)
@@ -106,16 +153,20 @@ if (-not $pending) {
     }
 }
 
-# 5) push
+# 6) push
 Step 'push'
 & git push -u origin $Branch
 if ($LASTEXITCODE -ne 0) {
     Write-Host '[WARN] push failed.' -ForegroundColor Yellow
-    Info 'If the remote already contains commits (e.g. a README created on GitHub), run:'
+    Info 'Connection reset / timeout (network):'
+    Info '    git config http.proxy http://127.0.0.1:7890'
+    Info '    git config https.proxy http://127.0.0.1:7890'
+    Info '    then run: git push -u origin main'
+    Info '   (replace 7890 with the port of your local proxy; -UseSystemProxy detects it)'
+    Info 'Remote already has commits (e.g. README created on GitHub):'
     Info ('    git pull --rebase origin ' + $Branch)
     Info ('    git push -u origin ' + $Branch)
-    Info 'If authentication failed: sign in via the Git Credential Manager popup,'
-    Info 'or use a Personal Access Token (repo scope) as the password.'
+    Info 'Authentication failed: sign in via Git Credential Manager, or use a PAT (repo scope).'
     exit 3
 }
 

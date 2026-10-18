@@ -50,6 +50,58 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -DryRu
    git remote set-url origin git@github.com:ChihaoYee-Tsing/Shangri-La_or_RUL-Prognosis.git
    ```
 
+## 3.1 连接被重置（Recv failure / Connection was reset）—— 必须先配 git 代理
+
+**现象**：
+
+```
+fatal: unable to access 'https://github.com/...': Recv failure: Connection was reset
+```
+
+**原因**：国内网络直连 `github.com:443` 经常被 RST；浏览器/系统走的是 Clash 等代理（Windows 系统代理），
+而 **git（libcurl）默认不读 Windows 系统代理**，所以浏览器能开 GitHub、git 却直连失败。
+
+**排查**（本机实测 2026-10）：
+
+```powershell
+# 1) 看系统代理（Clash 一般写在这里）
+Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' |
+  Select-Object ProxyEnable, ProxyServer        # 实测：1 / 127.0.0.1:7890
+
+# 2) 看代理端口是否在监听
+netstat -ano | findstr :7890                  # 实测：LISTENING
+
+# 3) 看 git 有没有代理
+git config --get http.proxy
+```
+
+**修复（二选一）**：
+
+```powershell
+# A. 一键：自动读取系统代理并写入仓库级配置（推荐）
+推送github.cmd -UseSystemProxy
+
+# B. 手工指定（端口按你的代理改）
+cd <PHM>
+git config http.proxy  http://127.0.0.1:7890
+git config https.proxy http://127.0.0.1:7890
+git push -u origin main
+
+# 取消代理
+git config --unset http.proxy
+git config --unset https.proxy
+```
+
+> 说明：上面是**仓库级**配置（只影响本项目），不会污染全局 git 设置。
+> 若代理只支持 SOCKS5（如 1080 端口），写成 `socks5h://127.0.0.1:1080`。
+
+**若没有代理或代理不可用**：
+
+1. 改用 **SSH over 443**（部分网络下可绕过）：`~/.ssh/config` 写
+   `Host github.com` / `HostName ssh.github.com` / `Port 443` / `User git`，
+   然后 `git remote set-url origin git@github.com:ChihaoYee-Tsing/Shangri-La_or_RUL-Prognosis.git`；
+2. 或先推到 **Gitee**，再用 GitHub 网页的 **Import repository** 让 GitHub 服务端拉取（国内最稳的兜底）。
+
 ## 4. 日常更新
 
 ```powershell
@@ -72,6 +124,7 @@ git push
 | --- | --- |
 | `git: command not found` | 未安装 Git → `winget install -e --id Git.Git`，重开终端 |
 | `Authentication failed` | 用 PAT 或 GCM 登录；确认账号对仓库有写权限 |
+| `Recv failure: Connection was reset` | 网络层被 RST → 配 git 代理（见 §3.1） |
 | `! [rejected] main -> main (fetch first)` | 远端已有提交 → `git pull --rebase origin main` 后 `git push` |
 | `fatal: remote origin already exists` | 脚本已处理（`set-url`）；手工执行时用 `git remote set-url origin ...` |
 | 中文文件名显示乱码 | 仓库统一 UTF-8；Windows 上设置 `git config core.quotepath false` |
