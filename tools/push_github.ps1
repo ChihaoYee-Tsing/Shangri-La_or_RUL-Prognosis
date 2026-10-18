@@ -20,13 +20,14 @@
     0  success (or DryRun printed)
     2  git not installed
     3  push failed (auth / non-fast-forward / network)
+    5  git user.name / user.email not configured (would misattribute your commits)
 #>
 param(
     [string]$RepoUrl = 'https://github.com/ChihaoYee-Tsing/Shangri-La_or_RUL-Prognosis.git',
     [string]$Branch  = 'main',
     [string]$Message = 'chore: initial commit - PHM (health assessment + RUL) with demo dashboard, algorithms, yudao module and docs',
-    [string]$UserName  = 'ChihaoYee-Tsing',
-    [string]$UserEmail = 'ChihaoYee-Tsing@users.noreply.github.com',
+    [string]$UserName  = '',
+    [string]$UserEmail = '',
     [string]$Proxy = '',
     [switch]$UseSystemProxy,
     [switch]$ClearProxy,
@@ -111,9 +112,30 @@ if (-not (Test-Path -LiteralPath (Join-Path $Root '.git'))) {
 # 2) repo-local identity (do not touch global config)
 Step 'ensure user identity (repo-local)'
 $name = (& git config user.name)
-if (-not $name) { & git config user.name $UserName; Info ('set user.name = ' + $UserName) }
+if (-not $name) {
+    if (-not $UserName) {
+        Write-Host '[ERROR] git user.name is not configured. GitHub attributes commits by author email,' -ForegroundColor Red
+        Info 'so committing with the wrong identity makes your contributions invisible.'
+        Info 'Set it first (use the name/email of YOUR GitHub account):'
+        Info '    git config user.name  "YourGitHubUsername"'
+        Info '    git config user.email "your-verified-email@example.com"'
+        Info 'or pass -UserName/-UserEmail to this script.'
+        exit 5
+    }
+    & git config user.name $UserName
+    Info ('set user.name = ' + $UserName)
+}
 $email = (& git config user.email)
-if (-not $email) { & git config user.email $UserEmail; Info ('set user.email = ' + $UserEmail) }
+if (-not $email) {
+    if (-not $UserEmail) {
+        Write-Host '[ERROR] git user.email is not configured (same reason as above).' -ForegroundColor Red
+        Info '    git config user.email "your-verified-email@example.com"'
+        Info 'or pass -UserEmail to this script.'
+        exit 5
+    }
+    & git config user.email $UserEmail
+    Info ('set user.email = ' + $UserEmail)
+}
 & git config core.quotepath false | Out-Null
 
 # 3) proxy (repo-local)
