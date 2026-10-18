@@ -207,6 +207,9 @@ RUL 同理：带 `series` 时按请求序列做单轨迹拟合，`threshold` **�
 - **只打印将执行的命令**：`推送github.cmd -DryRun`
 - 详细说明（认证方式 / 日常更新 / 仓库设置 / 常见错误）：[`docs/14-GitHub仓库发布与协作指南.md`](docs/14-GitHub仓库发布与协作指南.md)
 - **CI**：`.github/workflows/ci.yml` —— Python 270 项单测 + 契约/权限/SQL/参数产物一致性 + 前端 JS 语法与绘图断言。
+- **发布新版本**：双击 `发布Release.cmd`（先 `-DryRun` 预览）→ 打 annotated tag 并推送 → 按提示在网页创建 Release；
+  本版发布说明已备好：[`docs/releases/v1.2.0.md`](docs/releases/v1.2.0.md)，流程见
+  [`docs/15-GitHub-Releases发布说明.md`](docs/15-GitHub-Releases发布说明.md)。
 - 文档导航：[`docs/README.md`](docs/README.md)
 
 仓库已按开源惯例整理：`README.md`、`LICENSE`（MIT）、`.gitignore`（排除 `dist/`、`artifacts/`、`yudao-src/`、
