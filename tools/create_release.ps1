@@ -16,7 +16,7 @@
 #>
 param(
     [string]$Tag = 'v1.2.0',
-    [string]$Title = 'v1.2.0 · 演示看板七项增强 + Java 模块首次编译通过',
+    [string]$Title = '',
     [string]$NotesFile = 'docs/releases/v1.2.0.md',
     [string]$RepoUrl = 'https://github.com/ChihaoYee-Tsing/Shangri-La_or_RUL-Prognosis',
     [string]$Branch = 'main',
@@ -49,6 +49,12 @@ if ($dirty.Count -gt 0 -and -not $Force) {
 }
 
 $notesPath = Join-Path $Root $NotesFile
+if (-not $Title -and (Test-Path -LiteralPath $notesPath)) {
+    $firstHeading = Get-Content -LiteralPath $notesPath -Encoding UTF8 -TotalCount 8 |
+        Where-Object { $_ -match '^#\s+' } | Select-Object -First 1
+    if ($firstHeading) { $Title = ($firstHeading -replace '^#\s*', '').Trim() }
+}
+if (-not $Title) { $Title = $Tag }
 Step 'release metadata'
 Info ('tag        : ' + $Tag)
 Info ('title      : ' + $Title)
