@@ -533,7 +533,8 @@ def build_shortcomings_md() -> pathlib.Path:
 # --------------------------------------------------------------------------
 #: `_incoming` 存放"外部送来的包（如同事修订版）"的解压内容与摘要，
 #: 属于分析用的临时材料，绝不能进提交包（体积大、且是别人的代码）。
-EXCLUDE_DIR_PARTS = {"__pycache__", "dist", ".ipynb_checkpoints", "_incoming", "yudao-src"}
+EXCLUDE_DIR_PARTS = {"__pycache__", "dist", ".ipynb_checkpoints", "_incoming", "yudao-src",
+                      ".git", "algo/datasets"}
 EXCLUDE_NAME_PREFIX = ("_unittest_", "_probe_mkdir")
 
 
