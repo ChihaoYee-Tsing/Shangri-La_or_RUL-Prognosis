@@ -34,7 +34,7 @@ GitHub 的 **Release** 是「一个被打上 tag 的版本快照」+「一段发
 ### 2.2 命令行方式（打 tag 并推送）
 
 ```powershell
-cd "C:\Users\FTRCCTV\Desktop\big new\phm-system"
+cd <PHM>   # <PHM> = 仓库根目录
 
 # 1) 打 annotated tag（信息会显示在 Release 的 tag 页）
 git tag -a v1.2.0 -m "PHM v1.2.0: 演示看板七项增强 + Java 模块首次编译通过"
