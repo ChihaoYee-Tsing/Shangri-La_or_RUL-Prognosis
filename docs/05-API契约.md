@@ -351,3 +351,21 @@
 
 **注意**：`fpt` 与阶段判断只用于"什么时候开始退化、现在处在哪个阶段"，不用于替代 RUL；
 点估计仍以 `/api/v1/rul/predict` 的中位数为准。
+
+---
+
+## 附录 D · RUL 模型来源字段（2026-10 评审 #4 增补）
+
+`/admin-api/phm/rul/predict` 与 `/admin-api/phm/rul/curve` 响应新增：
+
+| 字段 | 取值 | 含义 |
+| --- | --- | --- |
+| `modelSource` | `ALGORITHM_SERVICE` / `BUILT_IN` / `INTERNAL_FALLBACK` | 实际执行主体 |
+| `requestedModel` | 字符串 | 调用方请求的模型（可能为 null） |
+| `actualModel` | 字符串 | 实际执行的模型 |
+| `fallbackReason` | 字符串 | 回退原因（仅 `INTERNAL_FALLBACK` 非空） |
+| `traceId` | 字符串 | 与后端 WARN 日志对应的追踪 ID |
+
+**约定**：当算法服务拒绝请求模型（例如 CNN/LSTM 无可用权重）时，Java 回退内置
+`WIENER_NONLINEAR`，**必须**在响应中标记 `INTERNAL_FALLBACK` 并给出原因与 traceId，
+不得把内置预测伪装成请求模型的结果；内置模型也不可用时应显式报错（`ALGORITHM_SERVICE_ERROR`）。
