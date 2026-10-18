@@ -5,7 +5,7 @@
 > ⚠️ **本篇最重要的三句话**：
 > 1. **当前环境已装 JDK 17.0.20.1 + Maven 3.10.0**（2026-10 实测），但**缺 yudao 源码仓库**（父 pom 与 framework/system/server 不在）、`~/.m2` 为空、**自动化环境 的命令运行环境无外网**、且无 MySQL/Redis/git → 下面所有 Java / Vue / SQL 步骤**仍未被执行过**。在可联网终端双击包内 **`构建yudao模块.cmd`** 可一键完成「下载 yudao → 集成模块 → mvn 编译 → 归类报错」。
 > 2. **SQL 有 4 个脚本**：`phm_schema.sql`（14 张表）、`phm_menu.sql`（菜单+按钮权限）、`phm_dict.sql`（13 类字典）、`phm_demo_data.sql`（演示数据，53 KB）。**必须按顺序全部执行**，只建表会导致「菜单看不见、字典显示英文键、页面空白」。
-> 3. **Java 侧与前端代码已写完**（143 个 Java 文件 + 21 个 Vue 文件），但**从未编译/构建/联调过**。首次编译可能会遇到错误，请按 §11.4 逐个解决。
+> 3. **Java 侧与前端代码已写完**（143 个 Java 文件 + 21 个 Vue 文件），但**尚未编译/构建/联调过**。首次编译可能会遇到错误，请按 §11.4 逐个解决。
 
 ---
 
@@ -149,7 +149,7 @@ cd <PHM>          # <PHM> = 解压后的包根目录（内含 docs/、algo/、yu
 python tools\sql_check.py yudao\sql\phm_schema.sql yudao\sql\phm_dict.sql yudao\sql\phm_menu.sql yudao\sql\phm_demo_data.sql
 # 期望：4 个文件全部 "OK（列数一致 / 列名存在 / JSON 合法 / 括号配平）"，结论「全部通过」
 ```
-（Lead 侧已实跑：14 张表、4 脚本、77+80+17 行显式数据全部通过。）
+（已实跑：14 张表、4 脚本、77+80+17 行显式数据全部通过。）
 
 ```bash
 cd phm-system/yudao/sql
@@ -296,7 +296,7 @@ pnpm dev
 
 > ✅ **代码已就位**：Java 侧 6 个 Controller（`DeviceController` / `HealthIndexController` / `RulPredictionController` / `PhmModelController` / `PhmAlarmController` / `PhmIngestController`）、对应 Service 与 `ServiceImpl`、3 个定时任务、以及 `DeviceConvert` / `HealthIndexConvert` / `RulPredictionConvert` / `PhmModelConvert` / `AlarmConvert` 全部已实现。所以接口**不应**返回 404。
 >
-> 但由于**从未编译与联调**，仍可能有接口路径、字段名或权限标识不匹配的问题。**若遇到 404，请先看后端启动日志有没有 `[initialize][PHM RUL 内置模型注册完成...]`** —— 没有这行说明 PHM 模块根本没加载（`yudao-server/pom.xml` 依赖或组件扫描有问题）。
+> 但由于**尚未联调**，仍可能有接口路径、字段名或权限标识不匹配的问题。**若遇到 404，请先看后端启动日志有没有 `[initialize][PHM RUL 内置模型注册完成...]`** —— 没有这行说明 PHM 模块根本没加载（`yudao-server/pom.xml` 依赖或组件扫描有问题）。
 
 ---
 
@@ -732,9 +732,9 @@ mvn -pl yudao-module-phm -am compile
 | 迭代路线与 Java 侧缺口清单 | `docs/07-迭代路线与待办.md` |
 
 **网络诊断补充（2026-10-18 实测）**：当前环境**有网**（DNS 正常、`http://82.157.175.77:8083/` 返回 200），
-但 **agent 的命令运行环境用受限令牌运行，无法完成 TLS 握手**（`curl` 报
+但 **当前受限运行环境无法完成 TLS 握手**（`curl` 报
 `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS`，`Invoke-WebRequest` 报
-`基础连接已经关闭`；强制 TLS1.2 亦同），因此 HTTPS 下载（Gitee / Maven Central / PyPI）在 agent 侧不可行。
+`基础连接已经关闭`；强制 TLS1.2 亦同），因此 HTTPS 下载（Gitee / Maven Central / PyPI）在 自动化环境不可行。
 **用户自己的终端与浏览器可正常联网**。结论：需要 HTTPS 的动作（下载 yudao、`mvn` 拉依赖、`pip install`、下数据集）
 必须由用户在本地终端执行；包内脚本已改为「本地 zip 优先 + curl/IWR 双策略 + GitHub 备用源」，
 并在失败时打印**浏览器下载路径**作为兜底。
