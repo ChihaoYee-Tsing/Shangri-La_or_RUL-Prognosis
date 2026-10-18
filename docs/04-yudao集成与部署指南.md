@@ -1,9 +1,9 @@
 # 04 · yudao 集成与部署指南
 
-> **本篇解决什么问题**：手把手把 PHM 模块挂到你的 ruoyi-vue-pro 工程里并跑起来。包含：**前置环境** → **8 个步骤**（放模块 → 加依赖 → 执行 SQL → 加配置 → 启后端前端 → 启算法服务 → 训练模型 → 验证清单）→ **Java↔Python API 对接说明（含字段映射与降级逻辑）** → **排错表** → **本机环境限制说明**。
+> **本篇解决什么问题**：手把手把 PHM 模块挂到你的 ruoyi-vue-pro 工程里并跑起来。包含：**前置环境** → **8 个步骤**（放模块 → 加依赖 → 执行 SQL → 加配置 → 启后端前端 → 启算法服务 → 训练模型 → 验证清单）→ **Java↔Python API 对接说明（含字段映射与降级逻辑）** → **排错表** → **当前环境环境限制说明**。
 >
 > ⚠️ **本篇最重要的三句话**：
-> 1. **本机已装 JDK 17.0.20.1 + Maven 3.10.0**（2026-10 实测），但**缺 yudao 源码仓库**（父 pom 与 framework/system/server 不在）、`~/.m2` 为空、**本 agent 的命令沙箱无外网**、且无 MySQL/Redis/git → 下面所有 Java / Vue / SQL 步骤**仍未被执行过**。在可联网终端双击包内 **`构建yudao模块.cmd`** 可一键完成「下载 yudao → 集成模块 → mvn 编译 → 归类报错」。
+> 1. **当前环境已装 JDK 17.0.20.1 + Maven 3.10.0**（2026-10 实测），但**缺 yudao 源码仓库**（父 pom 与 framework/system/server 不在）、`~/.m2` 为空、**自动化环境 的命令运行环境无外网**、且无 MySQL/Redis/git → 下面所有 Java / Vue / SQL 步骤**仍未被执行过**。在可联网终端双击包内 **`构建yudao模块.cmd`** 可一键完成「下载 yudao → 集成模块 → mvn 编译 → 归类报错」。
 > 2. **SQL 有 4 个脚本**：`phm_schema.sql`（14 张表）、`phm_menu.sql`（菜单+按钮权限）、`phm_dict.sql`（13 类字典）、`phm_demo_data.sql`（演示数据，53 KB）。**必须按顺序全部执行**，只建表会导致「菜单看不见、字典显示英文键、页面空白」。
 > 3. **Java 侧与前端代码已写完**（143 个 Java 文件 + 21 个 Vue 文件），但**从未编译/构建/联调过**。首次编译可能会遇到错误，请按 §11.4 逐个解决。
 
@@ -11,15 +11,15 @@
 
 ## 0. 前置环境
 
-| 组件 | 版本要求 | 用途 | 本机是否有 |
+| 组件 | 版本要求 | 用途 | 当前环境是否有 |
 | --- | --- | --- | --- |
 | **JDK** | **17**（与 `master-jdk17` 分支一致） | 编译/运行后端 | ❌ 无 |
 | **Maven** | 3.8+ | 构建 | ❌ 无 |
 | **MySQL** | **8.0+** | 存 14 张 `phm_*` 表 | ❌ 无 |
 | **Redis** | 5.0+ | yudao 缓存/令牌 | ❌ 无 |
-| **Node.js** | **18+** | 前端构建 | ⚠️ 沙箱内有 Node（供 DSH 使用），但**未用于本项目构建** |
+| **Node.js** | **18+** | 前端构建 | ⚠️ 运行环境内有 Node（供 DSH 使用），但**未用于本项目构建** |
 | **pnpm** | 8+ | 前端包管理（yudao-ui-admin-vue3 使用 pnpm） | ⚠️ 同上 |
-| **Python** | 3.10+（本机实测 **3.12**） | 算法服务 | ✅ **有**（numpy 2.3.5） |
+| **Python** | 3.10+（实测 **3.12**） | 算法服务 | ✅ **有**（numpy 2.3.5） |
 | **git** | 任意 | 拉取工程 | ❌ 无 |
 | **外网** | gitee / maven central / npm / pypi | 拉依赖 | ❌ **全部不可达** |
 
@@ -302,7 +302,7 @@ pnpm dev
 
 ## 6. 步骤 ⑥：启动 Python 算法服务
 
-**推荐用一键脚本**（会自动挑选带 numpy 的解释器；本机 PATH 里的 `python` 可能是 WindowsApps 占位符）：
+**推荐用一键脚本**（会自动挑选带 numpy 的解释器；当前环境 PATH 里的 `python` 可能是 WindowsApps 占位符）：
 
 ```powershell
 & "<PHM>\tools\serve.cmd"          # 默认 9100；也可 serve.cmd 9200 指定端口
@@ -399,7 +399,7 @@ python -m phm.train --dataset synthetic --model wiener,pf,similarity,mean
 
 | # | 检查项 | 命令 / 操作 | 预期 |
 | --- | --- | --- | --- |
-| 1 | Python 算法内核 | `cd algo && python -m unittest tests.test_wiener -v` | `Ran 15 tests ... OK`（**本机已实测通过**） |
+| 1 | Python 算法内核 | `cd algo && python -m unittest tests.test_wiener -v` | `Ran 15 tests ... OK`（**已实测通过**） |
 | 2 | numpy 手写网络梯度 | `python -m unittest tests.test_nn -v` | 通过（含数值梯度校验，相对误差 < 1e-5） |
 | 3 | 算法服务存活 | `curl http://127.0.0.1:9100/api/v1/health` | `{"status":"UP","version":"0.1.0","models":[...],"deviceCount":9,...}` |
 | 4 | 演示看板 | 浏览器打开 `http://127.0.0.1:9100/` | 出现健康管理页；点 `健康评分` 弹出真实分数 |
@@ -409,7 +409,7 @@ python -m phm.train --dataset synthetic --model wiener,pf,similarity,mean
 | 8 | 训练流水线 | `python -m phm.train --dataset synthetic --quick` | 打印模型对比表，生成 `artifacts/*/metrics.json` |
 | 9 | MySQL 建表 | `SHOW TABLES LIKE 'phm_%';` | **14 张表** |
 | 10 | 菜单与字典 | `SELECT COUNT(*) FROM system_dict_type WHERE id BETWEEN 3001 AND 3099;` | **13** |
-| 11 | 后端编译 | `mvn -pl yudao-module-phm -am compile` | `BUILD SUCCESS`（**本机未验证**） |
+| 11 | 后端编译 | `mvn -pl yudao-module-phm -am compile` | `BUILD SUCCESS`（**当前环境未验证**） |
 | 12 | 后端启动 | 启动 `yudao-server` | 日志出现 `[initialize][PHM RUL 内置模型注册完成，共 5 个：[WIENER, WIENER_NONLINEAR, PF, WEIBULL, SIMILARITY]]` |
 | 13 | 权限标识 | 给角色分配 `phm:health:calc` 等权限 | 未授权访问健康评分接口返回 403（而不是 500） |
 | 14 | **Java 内置路径出分** | `enabled: false` 时点「健康评分」 | **能出分**（四类计算器 + 五维评分在 Java 侧已完整实现） |
@@ -631,9 +631,9 @@ Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS
 
 ---
 
-## 11. ⚠️ 本机环境限制说明（必读）
+## 11. ⚠️ 当前环境环境限制说明（必读）
 
-### 11.1 本机有什么、没有什么
+### 11.1 当前环境有什么、没有什么
 
 | | 状态 |
 | --- | --- |
@@ -658,7 +658,7 @@ Access-Control-Allow-Methods: GET,POST,PUT,DELETE,OPTIONS
 ### 11.3 建议的执行顺序（**别跳步**）
 
 ```
-① 先在 Python 侧跑通（30 秒～几分钟，本机可完成）
+① 先在 Python 侧跑通（30 秒～几分钟，当前环境可完成）
    cd algo
    python -m unittest tests.test_wiener -v          # 算法内核
    python -m unittest tests.test_nn -v              # numpy 手写网络
@@ -731,8 +731,8 @@ mvn -pl yudao-module-phm -am compile
 | 前端健康评分 API 与错误码 | `yudao/web/src/api/phm/healthIndex.ts` |
 | 迭代路线与 Java 侧缺口清单 | `docs/07-迭代路线与待办.md` |
 
-**网络诊断补充（2026-10-18 实测）**：本机**有网**（DNS 正常、`http://82.157.175.77:8083/` 返回 200），
-但 **agent 的命令沙箱用受限令牌运行，无法完成 TLS 握手**（`curl` 报
+**网络诊断补充（2026-10-18 实测）**：当前环境**有网**（DNS 正常、`http://82.157.175.77:8083/` 返回 200），
+但 **agent 的命令运行环境用受限令牌运行，无法完成 TLS 握手**（`curl` 报
 `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS`，`Invoke-WebRequest` 报
 `基础连接已经关闭`；强制 TLS1.2 亦同），因此 HTTPS 下载（Gitee / Maven Central / PyPI）在 agent 侧不可行。
 **用户自己的终端与浏览器可正常联网**。结论：需要 HTTPS 的动作（下载 yudao、`mvn` 拉依赖、`pip install`、下数据集）

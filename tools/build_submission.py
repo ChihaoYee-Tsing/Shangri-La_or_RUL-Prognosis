@@ -159,7 +159,7 @@ def build_report() -> pathlib.Path:
         "本轮新增（v1.1，吸收同事修订版精华）：设备参数库（4 族/30 参数）→ 自动生成参数清单与测点 SQL；"
         "参数级稳健偏离度热图（含演示看板面板 + 25 项绘制断言）；FPT（连续触发）+ 数据驱动多阶段划分，"
         "均落在既有契约与「算法层只依赖 numpy」的约束内。",
-        "诚实边界：Java/Vue/SQL **从未编译执行**——本机已装 JDK 17 + Maven 3.10，但缺 yudao 源码仓库、`~/.m2` 为空、且本 agent 沙箱无外网（Maven 实测报 `Invalid Version Range Request`）；深度学习模型仅在仿真数据上训练；"
+        "诚实边界：Java/Vue/SQL **从未编译执行**——当前环境已装 JDK 17 + Maven 3.10，但缺 yudao 源码仓库、`~/.m2` 为空、且自动化环境 运行环境无外网（Maven 实测报 `Invalid Version Range Request`）；深度学习模型仅在仿真数据上训练；"
         "论文级精度数字尚需真实公开数据集复现。",
     ])
 
@@ -240,7 +240,7 @@ def build_report() -> pathlib.Path:
 
     # ------------------------------------------------------------- 4 证据
     h(doc, "四、验证证据", 1)
-    h(doc, "4.1 单元测试（本机实跑）", 2)
+    h(doc, "4.1 单元测试（当前环境实跑）", 2)
     p(doc, f"命令：python -m unittest discover -s tests -t .　结果：Ran 270 tests — OK（{TODAY} 复跑通过）")
     bullets(doc, [
         "神经网络梯度校验：对 Dense / Conv1d / LSTM / 完整 CNN-LSTM 的**每一个参数张量**做中心差分校验，"
@@ -292,12 +292,12 @@ def build_report() -> pathlib.Path:
            "仿真分数覆盖真实分数。", size=10)
 
     h(doc, "4.4 可运行演示", 2)
-    p(doc, "算法服务 + 离线看板可在本机直接运行（无需 JDK/MySQL）：")
+    p(doc, "算法服务 + 离线看板可在当前环境直接运行（无需 JDK/MySQL）：")
     code(doc, "powershell -File tools\\serve.cmd            # 启动算法服务与演示看板\n"
               "浏览器打开 http://127.0.0.1:9100/  → “健康管理” → 点某设备“健康评分”")
     p(doc, "页面复刻现网截图布局（搜索栏 / 设备编码 / 设备名称 / 状态 / 生命周期阶段 / 操作），"
            "评分弹窗显示真实计算的分数、维度雷达图、主要扣分项与健康趋势。"
-           "注：本机无浏览器，**页面排版与像素观感未经视觉验证**。", size=10)
+           "注：当前环境无浏览器，**页面排版与像素观感未经视觉验证**。", size=10)
 
     # --------------------------------------------------- 5 关键工程发现
     h(doc, "五、过程中的关键工程发现（体现方法严谨性）", 1)
@@ -322,7 +322,7 @@ def build_report() -> pathlib.Path:
     h(doc, "六、不足与可改进之处", 1)
     h(doc, "6.1 交付与验证层面的不足（最需要正视）", 2)
     bullets(doc, [
-        "**Java/Vue/SQL 从未编译或运行过**：JDK 17 + Maven 3.10 已具备，但缺 yudao 源码仓库、`~/.m2` 为空、agent 沙箱无外网（Maven 实测报 `Invalid Version Range Request: cn.iocoder.yudao:yudao:pom:${revision}`）。7 个静态检查器只能覆盖类问题"
+        "**Java/Vue/SQL 从未编译或运行过**：JDK 17 + Maven 3.10 已具备，但缺 yudao 源码仓库、`~/.m2` 为空、agent 运行环境无外网（Maven 实测报 `Invalid Version Range Request: cn.iocoder.yudao:yudao:pom:${revision}`）。7 个静态检查器只能覆盖类问题"
         "（符号、权限、列名、格式），覆盖不了运行期行为、Spring 上下文装配、SQL 方言差异与前端渲染。",
         "**前端零自动化测试**：仅做了静态语法自检 + 假 DOM 流程验证；真实浏览器中的布局、事件与暗色主题未验证。",
         "**算法服务是演示级实现**：stdlib HTTP、单进程、无鉴权/限流/并发控制，仅按内网可信场景设计。",
@@ -443,7 +443,7 @@ def build_report() -> pathlib.Path:
            "④ 是否投入 FMEA 与预测性维护可行性分析（若论文贴 GB/T 40571 框架则需做）。", size=10)
     p(doc, "完整路线图、风险登记册与可立即接手的 5 项工作见 [`docs/13-进一步发展建议.md`](docs/13-进一步发展建议.md)。", size=10)
 
-    h(doc, "附录 A：本机可执行命令（算法层）", 1)
+    h(doc, "附录 A：当前环境可执行命令（算法层）", 1)
     code(doc, "cd phm-system\\algo\n"
               "python -m unittest discover -s tests -t .          # 270 项测试\n"
               "python -m phm.train --dataset synthetic --quick     # 8 模型对比评测\n"
@@ -481,7 +481,7 @@ def build_shortcomings_md() -> pathlib.Path:
 
 | # | 不足 | 影响 | 改进方向 |
 | --- | --- | --- | --- |
-| 1 | **Java/Vue/SQL 从未编译或运行**（JDK17+Maven3.10 已具备；缺 yudao 源码仓库、`~/.m2` 为空、无 MySQL/Redis、agent 沙箱无外网） | 7 个静态检查器只能覆盖类问题，覆盖不了运行期行为、Spring 装配、SQL 方言、前端渲染 | P0：在联网终端运行包内 `构建yudao模块.cmd`（下载 yudao → 集成 → mvn）→ 建表 → 端到端验收 |
+| 1 | **Java/Vue/SQL 从未编译或运行**（JDK17+Maven3.10 已具备；缺 yudao 源码仓库、`~/.m2` 为空、无 MySQL/Redis、agent 运行环境无外网） | 7 个静态检查器只能覆盖类问题，覆盖不了运行期行为、Spring 装配、SQL 方言、前端渲染 | P0：在联网终端运行包内 `构建yudao模块.cmd`（下载 yudao → 集成 → mvn）→ 建表 → 端到端验收 |
 | 2 | 前端零自动化测试 | 布局/事件/暗色主题未验证 | 引入 Playwright/Vitest；先做"菜单可见 + 弹窗出分"冒烟用例 |
 | 3 | 算法服务为演示级（stdlib HTTP、单进程、无鉴权/限流） | 仅适用于内网可信场景 | 换 FastAPI/Spring Boot 服务；加鉴权、超时、限流、并发与可观测性 |
 | 4 | 无端到端集成测试 | Python↔Java 的真实 HTTP 联调未验证 | 测试容器 + WireMock/Testcontainers 做契约测试 |
@@ -574,7 +574,7 @@ def build_zip(docx: pathlib.Path, cover: pathlib.Path | None = None) -> pathlib.
         if cover is not None:
             zf.write(cover, cover.name)
             included += 1
-    print(f"[zip] 包含 {included} 个文件，跳过 {skipped} 个（缓存/备份/沙箱残留），"
+    print(f"[zip] 包含 {included} 个文件，跳过 {skipped} 个（缓存/备份/运行环境残留），"
           f"大小 {out.stat().st_size / 1024 / 1024:.2f} MB（扁平结构：解压后一键脚本在根目录）")
     return out
 
@@ -606,7 +606,7 @@ def build_cover_note() -> pathlib.Path:
 
 ## 二、已验证 vs 未验证（请重点核对这一节）
 
-**已在本机实跑验证**
+**已在当前环境实跑验证**
 
 * Python 算法层 **270 项单元测试全部通过**，含神经网络 300 个参数的中心差分梯度校验（最大相对误差 2.1e-6）；
 * **8 个 RUL 模型**在同一数据划分下完成对比评测（随机效应 Wiener / 粒子滤波 / 相似度 / 1D-CNN / LSTM / CNN-LSTM 等）；
@@ -616,9 +616,9 @@ def build_cover_note() -> pathlib.Path:
 
 **尚未验证（如实声明）**
 
-1. **Java / Vue / SQL 从未编译或运行**：JDK 17 + Maven 3.10 已具备，但缺 yudao 源码仓库、`~/.m2` 为空、本 agent 沙箱无外网（Maven 实测报 Invalid Version Range Request：父 pom 的 revision 属性无法解析）；在可联网终端运行包内 `构建yudao模块.cmd` 即可完成编译；
+1. **Java / Vue / SQL 从未编译或运行**：JDK 17 + Maven 3.10 已具备，但缺 yudao 源码仓库、`~/.m2` 为空、自动化环境 运行环境无外网（Maven 实测报 Invalid Version Range Request：父 pom 的 revision 属性无法解析）；在可联网终端运行包内 `构建yudao模块.cmd` 即可完成编译；
 2. **所有精度数字来自仿真数据**，只证明流水线正确，**不是论文指标**；真实数据集（C-MAPSS 等）复现协议见 `docs/03`；
-3. **前端视觉排版未经人眼验证**（本机无浏览器；LibreOffice 渲染被沙箱阻断）。热图的**绘制逻辑**有 25 项 Node 断言、
+3. **前端视觉排版未经人眼验证**（当前环境无浏览器；LibreOffice 渲染被运行环境阻断）。热图的**绘制逻辑**有 25 项 Node 断言、
    **数据契约**有接口级检查，但"好不好看/有无重叠"需要打开页面确认；汇报文档仅通过结构校验（段落/表格/包完整性）；
 4. 论文级对比、消融与显著性检验尚未开展（改进优先级见汇报文档第六章）。
 
