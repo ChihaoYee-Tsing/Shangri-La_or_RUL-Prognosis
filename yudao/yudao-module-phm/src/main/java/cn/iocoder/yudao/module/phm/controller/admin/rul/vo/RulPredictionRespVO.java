@@ -91,4 +91,21 @@ public class RulPredictionRespVO {
     @Schema(description = "创建时间")
     private LocalDateTime createTime;
 
+    // ===== 模型来源与回退标记（2026-10 评审 #4）=====
+    @Schema(description = "模型来源", example = "INTERNAL_FALLBACK",
+            allowableValues = {"ALGORITHM_SERVICE", "BUILT_IN", "INTERNAL_FALLBACK"})
+    private String modelSource;
+
+    @Schema(description = "调用方请求的模型", example = "CNN")
+    private String requestedModel;
+
+    @Schema(description = "实际执行的模型", example = "WIENER_NONLINEAR")
+    private String actualModel;
+
+    @Schema(description = "回退原因（仅 INTERNAL_FALLBACK 非空）")
+    private String fallbackReason;
+
+    @Schema(description = "请求追踪 ID（与 WARN 日志对应）", example = "6b1f2c9e")
+    private String traceId;
+
 }

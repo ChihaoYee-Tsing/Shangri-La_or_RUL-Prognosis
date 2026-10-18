@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.phm.service.rul.model.RulModelRegistry;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.slf4j.MDC;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
@@ -41,6 +42,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 
@@ -218,6 +220,11 @@ public class RulPredictionServiceImpl implements RulPredictionService {
         vo.setPercentiles(resp.getPercentiles());
         vo.setDegradationModel(resp.getDegradationModel());
         vo.setModelCode(resp.getModelCode());
+        vo.setModelSource(resp.getModelSource());
+        vo.setRequestedModel(resp.getRequestedModel());
+        vo.setActualModel(resp.getActualModel());
+        vo.setFallbackReason(resp.getFallbackReason());
+        vo.setTraceId(resp.getTraceId());
         return vo;
     }
 
@@ -276,27 +283,38 @@ public class RulPredictionServiceImpl implements RulPredictionService {
                 ? published.getModelCode() : degradationModel.toLowerCase();
         String modelVersion = published != null ? published.getVersion() : null;
 
-        // 3. 计算（优先算法服务，其次 Java 内置）
+        // 3. 计算（优先算法服务，其次 Java 内置）+ 模型来源标记（回退必须显式，不可伪装）
         String algorithmType = published != null ? published.getAlgorithmType() : degradationModel;
+        String requestedModel = firstNonBlank(reqVO.getModelCode(), reqVO.getDegradationModel());
+        String traceId = currentTraceId();
         boolean useAlgorithm = phmAlgorithmClient != null && phmAlgorithmClient.isEnabled()
                 && (rulModelRegistry.isAlgorithmOnly(algorithmType)
                 || !rulModelRegistry.isBuiltIn(degradationModel));
         RulModel.Predict prediction;
         Map<String, Object> metrics;
+        RulModelRouting routing;
         if (useAlgorithm) {
-            prediction = predictByAlgorithmService(reqVO, series, threshold, confidence, horizon,
-                    algorithmType, modelCode);
-            metrics = prediction != null ? prediction.getMetrics() : null;
-            if (prediction == null) {
-                // 算法服务失败 → 降级 Java 内置
-                log.warn("[predict][算法服务预测失败，降级 Java 内置模型，设备({})]", reqVO.getDeviceId());
-                degradationModel = RulModelEnum.WIENER_NONLINEAR.getModel();
+            try {
+                prediction = predictByAlgorithmService(reqVO, series, threshold, confidence, horizon,
+                        algorithmType, modelCode);
+                routing = RulModelRouting.algorithmService(requestedModel, algorithmType, traceId);
+            } catch (Exception ex) {
+                // 算法服务拒绝/失败 → 内置回退，但必须显式标记 + WARN（含 traceId）
+                String fallbackModel = RulModelEnum.WIENER_NONLINEAR.getModel();
+                routing = RulModelRouting.internalFallback(
+                        firstNonBlank(requestedModel, algorithmType), fallbackModel,
+                        ex.getMessage(), traceId, rulModelRegistry.isBuiltIn(fallbackModel));
+                degradationModel = fallbackModel;
                 prediction = predictByBuiltIn(series, threshold, confidence, horizon, degradationModel, modelVersion);
                 metrics = backtestMetrics(device, prediction, degradationModel, threshold, confidence, horizon);
+                log.warn("[predict][模型回退][traceId({}) 设备({}) 请求模型({}) 实际模型({}) 原因({})]",
+                        traceId, reqVO.getDeviceId(), routing.getRequestedModel(),
+                        routing.getActualModel(), routing.getFallbackReason());
             }
         } else {
             prediction = predictByBuiltIn(series, threshold, confidence, horizon, degradationModel, modelVersion);
             metrics = backtestMetrics(device, prediction, degradationModel, threshold, confidence, horizon);
+            routing = RulModelRouting.builtIn(requestedModel, degradationModel, traceId);
         }
         if (metrics != null) {
             prediction.setMetrics(metrics);
@@ -312,6 +330,12 @@ public class RulPredictionServiceImpl implements RulPredictionService {
         // 5. 组装响应
         RulPredictionRespVO resp = buildRespVO(device, prediction, degradationModel, modelCode, modelVersion,
                 confidence, horizon, healthIndex, threshold, warningLevel, latestHi);
+        // 模型来源/回退标记：保证调用方看到的 actualModel 就是真正执行的模型
+        resp.setModelSource(routing.getModelSource());
+        resp.setRequestedModel(routing.getRequestedModel());
+        resp.setActualModel(routing.getActualModel());
+        resp.setFallbackReason(routing.getFallbackReason());
+        resp.setTraceId(routing.getTraceId());
 
         // 6. 落库
         if (Boolean.FALSE.equals(reqVO.getSave())) {
@@ -654,12 +678,14 @@ public class RulPredictionServiceImpl implements RulPredictionService {
             algoReq.setHorizonDays(horizon);
             AlgoRulRespDTO algoResp = phmAlgorithmClient.predictRul(algoReq);
             if (algoResp == null || algoResp.getRulValue() == null) {
-                return null;
+                throw new IllegalStateException("算法服务返回空结果");
             }
             return convertAlgoResp(series, algoResp, threshold, confidence);
+        } catch (IllegalStateException ex) {
+            throw ex;
         } catch (Exception ex) {
             log.error("[predictByAlgorithmService][算法服务调用异常，设备({})]", reqVO.getDeviceId(), ex);
-            return null;
+            throw new IllegalStateException("算法服务调用失败：" + ex.getMessage(), ex);
         }
     }
 
@@ -975,6 +1001,27 @@ public class RulPredictionServiceImpl implements RulPredictionService {
                     device.getId(), latestHi.getHealthLevel(), latestHi.getDegradationStage());
         }
         return resp;
+    }
+
+    /** 取第一个非空白字符串（用于 requestedModel 的取值） */
+    private static String firstNonBlank(String first, String second) {
+        if (first != null && !first.isBlank()) {
+            return first;
+        }
+        return second != null && !second.isBlank() ? second : null;
+    }
+
+    /** 请求追踪 ID：优先 MDC（若框架注入 traceId），否则生成短 UUID，保证日志可关联 */
+    private static String currentTraceId() {
+        try {
+            String mdc = MDC.get("traceId");
+            if (mdc != null && !mdc.isBlank()) {
+                return mdc;
+            }
+        } catch (Exception ignored) {
+            // MDC 不可用时退化为生成 ID
+        }
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     }
 
     /**
