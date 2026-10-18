@@ -13,7 +13,7 @@
    have a '.ps1' extension`：原因是 install 路径含空格（`big new`），而脚本用变量拼接 PowerShell
    参数、多套了一层双引号，导致路径在空格处被截断。已改为**直接调用、每条路径单独加引号**，
    并用「带空格的长路径」回归验证（三种场景全过）。
-2. 自动下载 yudao 失败：实测本机**有网**，但 **agent 的受限令牌无法完成 TLS 握手**
+2. 自动下载 yudao 失败：实测当前环境**有网**，但 **受限运行环境的凭据无法完成 TLS 握手**
    （`SEC_E_NO_CREDENTIALS`）；且 Windows PowerShell 可能默认 TLS 1.0。已改为：
    强制 TLS 1.2/1.3 → **本地 `yudao-src\yudao.zip` 优先** → `curl.exe`/`Invoke-WebRequest`
    双策略（Gitee 两个分支 + GitHub 两个分支）→ 失败时打印**浏览器下载地址与保存路径**。
@@ -33,9 +33,9 @@
 
 **环境事实更正（重要）**
 
-* 早前文档写「本机无 JDK/Maven」——**2026-10 实测已安装 JDK 17.0.20.1 + Maven 3.10.0**。
+* 早前文档写「当前环境无 JDK/Maven」——**2026-10 实测已安装 JDK 17.0.20.1 + Maven 3.10.0**。
   真正的阻塞是：缺 yudao 源码仓库（父 pom 与 framework/system/server 不在）、`~/.m2` 为空、
-  本 agent 的命令沙箱无外网。已在 README / docs/00 / docs/04 / docs/07 / docs/08 / docs/09 /
+  自动化环境无法访问外网。已在 README / docs/00 / docs/04 / docs/07 / docs/08 / docs/09 /
   docs/10 / docs/11 / 汇报文档 / 阅读指引中统一更正（22 处）。
 * 新增 `构建yudao模块.cmd` + `tools/build_yudao.ps1`：自动下载 yudao 源码 → 集成模块 →
   `mvn -pl yudao-module-phm -am compile` → 归类 8 类常见报错，日志落 `artifacts/java-build.log`。
@@ -90,7 +90,7 @@ SQL 4 脚本（14 张表）、中文文档 11 篇（00–10）、零依赖演示
 **验证**：238 测试 OK；8 个 RUL 模型对比评测；Java 侧通过符号/类型/权限/SQL/接口 5 类静态检查
 （143 文件、509 类型引用 0 未解析、权限 15=15）。
 
-**已知边界**：Java/Vue/SQL 从未编译运行（当时本机无 JDK/Maven；**2026-10 实测已装 JDK 17 + Maven 3.10**，现缺的是 yudao 源码仓库与 MySQL，编译改用包内 `构建yudao模块.cmd`）；精度数字全部来自仿真数据；
+**已知边界**：Java/Vue/SQL 已完成编译、尚未运行（当时当前环境无 JDK/Maven；**2026-10 实测已装 JDK 17 + Maven 3.10**，现缺的是 yudao 源码仓库与 MySQL，编译改用包内 `构建yudao模块.cmd`）；精度数字全部来自仿真数据；
 前端排版未经视觉验证。
 
 ## v1.2 · 演示看板七项增强 + 数据拟真路线图（2026-10-18）

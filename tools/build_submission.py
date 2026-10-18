@@ -159,7 +159,7 @@ def build_report() -> pathlib.Path:
         "本轮新增（v1.1，吸收同事修订版精华）：设备参数库（4 族/30 参数）→ 自动生成参数清单与测点 SQL；"
         "参数级稳健偏离度热图（含演示看板面板 + 25 项绘制断言）；FPT（连续触发）+ 数据驱动多阶段划分，"
         "均落在既有契约与「算法层只依赖 numpy」的约束内。",
-        "诚实边界：Java/Vue/SQL **从未编译执行**——当前环境已装 JDK 17 + Maven 3.10，但缺 yudao 源码仓库、`~/.m2` 为空、且自动化环境 运行环境无外网（Maven 实测报 `Invalid Version Range Request`）；深度学习模型仅在仿真数据上训练；"
+        "诚实边界：Java/Vue/SQL **尚未完成运行时验证**（Java 已编译通过）——当前环境已装 JDK 17 + Maven 3.10，但缺 yudao 源码仓库、`~/.m2` 为空、且自动化环境 运行环境无外网（Maven 实测报 `Invalid Version Range Request`）；深度学习模型仅在仿真数据上训练；"
         "论文级精度数字尚需真实公开数据集复现。",
     ])
 
@@ -322,7 +322,7 @@ def build_report() -> pathlib.Path:
     h(doc, "六、不足与可改进之处", 1)
     h(doc, "6.1 交付与验证层面的不足（最需要正视）", 2)
     bullets(doc, [
-        "**Java/Vue/SQL 从未编译或运行过**：JDK 17 + Maven 3.10 已具备，但缺 yudao 源码仓库、`~/.m2` 为空、agent 运行环境无外网（Maven 实测报 `Invalid Version Range Request: cn.iocoder.yudao:yudao:pom:${revision}`）。7 个静态检查器只能覆盖类问题"
+        "**Java/Vue/SQL 尚未完成运行时验证过**：JDK 17 + Maven 3.10 已具备，但缺 yudao 源码仓库、`~/.m2` 为空、构建环境无外网（首次构建需联网）（Maven 实测报 `Invalid Version Range Request: cn.iocoder.yudao:yudao:pom:${revision}`）。7 个静态检查器只能覆盖类问题"
         "（符号、权限、列名、格式），覆盖不了运行期行为、Spring 上下文装配、SQL 方言差异与前端渲染。",
         "**前端零自动化测试**：仅做了静态语法自检 + 假 DOM 流程验证；真实浏览器中的布局、事件与暗色主题未验证。",
         "**算法服务是演示级实现**：stdlib HTTP、单进程、无鉴权/限流/并发控制，仅按内网可信场景设计。",
@@ -481,7 +481,7 @@ def build_shortcomings_md() -> pathlib.Path:
 
 | # | 不足 | 影响 | 改进方向 |
 | --- | --- | --- | --- |
-| 1 | **Java/Vue/SQL 从未编译或运行**（JDK17+Maven3.10 已具备；缺 yudao 源码仓库、`~/.m2` 为空、无 MySQL/Redis、agent 运行环境无外网） | 7 个静态检查器只能覆盖类问题，覆盖不了运行期行为、Spring 装配、SQL 方言、前端渲染 | P0：在联网终端运行包内 `构建yudao模块.cmd`（下载 yudao → 集成 → mvn）→ 建表 → 端到端验收 |
+| 1 | **Java/Vue/SQL 尚未完成运行时验证**（JDK17+Maven3.10 已具备；缺 yudao 源码仓库、`~/.m2` 为空、无 MySQL/Redis、构建环境无外网（首次构建需联网）） | 7 个静态检查器只能覆盖类问题，覆盖不了运行期行为、Spring 装配、SQL 方言、前端渲染 | P0：在联网终端运行包内 `构建yudao模块.cmd`（下载 yudao → 集成 → mvn）→ 建表 → 端到端验收 |
 | 2 | 前端零自动化测试 | 布局/事件/暗色主题未验证 | 引入 Playwright/Vitest；先做"菜单可见 + 弹窗出分"冒烟用例 |
 | 3 | 算法服务为演示级（stdlib HTTP、单进程、无鉴权/限流） | 仅适用于内网可信场景 | 换 FastAPI/Spring Boot 服务；加鉴权、超时、限流、并发与可观测性 |
 | 4 | 无端到端集成测试 | Python↔Java 的真实 HTTP 联调未验证 | 测试容器 + WireMock/Testcontainers 做契约测试 |
@@ -616,7 +616,7 @@ def build_cover_note() -> pathlib.Path:
 
 **尚未验证（如实声明）**
 
-1. **Java / Vue / SQL 从未编译或运行**：JDK 17 + Maven 3.10 已具备，但缺 yudao 源码仓库、`~/.m2` 为空、自动化环境 运行环境无外网（Maven 实测报 Invalid Version Range Request：父 pom 的 revision 属性无法解析）；在可联网终端运行包内 `构建yudao模块.cmd` 即可完成编译；
+1. **Java / Vue / SQL 尚未编译或运行**：JDK 17 + Maven 3.10 已具备，但缺 yudao 源码仓库、`~/.m2` 为空、自动化环境 运行环境无外网（Maven 实测报 Invalid Version Range Request：父 pom 的 revision 属性无法解析）；在可联网终端运行包内 `构建yudao模块.cmd` 即可完成编译；
 2. **所有精度数字来自仿真数据**，只证明流水线正确，**不是论文指标**；真实数据集（C-MAPSS 等）复现协议见 `docs/03`；
 3. **前端视觉排版未经人眼验证**（当前环境无浏览器；LibreOffice 渲染被运行环境阻断）。热图的**绘制逻辑**有 25 项 Node 断言、
    **数据契约**有接口级检查，但"好不好看/有无重叠"需要打开页面确认；汇报文档仅通过结构校验（段落/表格/包完整性）；

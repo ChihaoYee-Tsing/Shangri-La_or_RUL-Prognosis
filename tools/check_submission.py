@@ -1,4 +1,4 @@
-"""提交包自检：确认 DOCX 与 ZIP 完整、且不含缓存/备份/沙箱残留.
+"""提交包自检：确认 DOCX 与 ZIP 完整、且不含缓存/备份/隔离环境残留.
 
 用法（在 phm-system 目录下）::
 
@@ -31,7 +31,7 @@ EXPECT_IN_ZIP = [
     "demo/index.html", "demo/deviation.js",
 ]
 
-#: 不允许出现在包内文本里的本机痕迹（发给导师的包必须是路径无关的）。
+#: 不允许出现在包内文本里的当前环境痕迹（发给导师的包必须是路径无关的）。
 #: 注意：这里刻意用字符串拼接而不是字面量，否则本文件自己会命中"路径泄漏"（自指误报）。
 LOCAL_MARKERS = ["FTRC" + "CTV", "Desktop" + "\\big new", "Desktop" + "/big new"]
 TEXT_EXT = {".md", ".txt", ".cmd", ".ps1", ".py", ".json", ".yml", ".yaml", ".sql", ".ts",
@@ -98,7 +98,7 @@ def main() -> int:
                 print(f"       [FAIL] 包根缺少一键入口 {cmd}"); ok = False
         print("       根目录条目:", ", ".join(sorted(roots))[:150])
 
-        # 本机路径泄漏检查（发给导师的包必须路径无关）
+        # 当前环境路径泄漏检查（发给导师的包必须路径无关）
         leaked = []
         with zipfile.ZipFile(z) as zf:
             for n in names:
@@ -113,12 +113,12 @@ def main() -> int:
                         leaked.append(f"{n} ({marker})")
                         break
         if leaked:
-            print(f"       [FAIL] {len(leaked)} 个文件含本机绝对路径，例如:")
+            print(f"       [FAIL] {len(leaked)} 个文件含当前环境绝对路径，例如:")
             for item in leaked[:6]:
                 print(f"              {item}")
             ok = False
         else:
-            print("       路径泄漏检查: OK（未发现本机绝对路径）")
+            print("       路径泄漏检查: OK（未发现当前环境绝对路径）")
 
         # .cmd/.bat 必须是纯 ASCII：cmd.exe 按 OEM 代码页（中文 Windows 为 GBK）解析，
         # 文件里任何非 ASCII 字节（包括 REM 注释与 findstr 的中文模式）都会被拆成非法命令，
