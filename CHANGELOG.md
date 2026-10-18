@@ -110,7 +110,7 @@ SQL 4 脚本（14 张表）、中文文档 11 篇（00–10）、零依赖演示
 ### 算法服务（algo/phm/serve.py）
 - `health-index/calculate` 支持 `windowDays`，返回 `windowDays` 与 `dataCounts`；
 - `health-index/trend` 支持 `windowDays`（新增 `_build_trend`，按月回溯窗口）。
-- 回归：`python -m unittest discover -s tests -t .` → **285 tests OK**。
+- 回归：`python -m unittest discover -s tests -t .` → **286 tests OK**。
 
 ### 已知问题（待决策）
 - 「维保依从」维度仍恒为 100.0：`_score_maint` 的 `planned` 按 180 天折算、`actual` 统计全量记录，
@@ -149,7 +149,7 @@ SQL 4 脚本（14 张表）、中文文档 11 篇（00–10）、零依赖演示
 | CNN-LSTM | 23.18 | 18.37 | — | — |
 
 ### 测试
-- 285 项通过（新增 4 条模型分派回归测试）；相似度质量断言改用 DTW 并注明协议修正原因。
+- 286 项通过（新增 4 条模型分派回归测试）；相似度质量断言改用 DTW 并注明协议修正原因。
 
 ### 仍未完成（见 docs/10）
 - 评审意见 #6：健康分 ↔ 真实故障/维修效果的关联验证（需真实场景与失效定义）。

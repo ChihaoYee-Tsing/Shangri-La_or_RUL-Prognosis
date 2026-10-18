@@ -26,6 +26,9 @@ jobs:
           python tools/permission_check.py yudao/yudao-module-phm/src yudao/sql/phm_menu.sql
           python tools/sql_check.py yudao/sql/phm_schema.sql yudao/sql/phm_dict.sql \
             yudao/sql/phm_menu.sql yudao/sql/phm_demo_data.sql yudao/sql/phm_sensor_seed.sql
+      - name: 算法服务状态构建冒烟（防止 serve 启动路径回归）
+        run: python -c "from phm.serve import ensure_state; st=ensure_state(); assert len(st['health']) == len(st['devices'])"
+        working-directory: algo
       - name: 参数产物一致性（docs/12 与 phm_sensor_seed.sql 不漂移）
         run: python tools/gen_param_artifacts.py --check
 

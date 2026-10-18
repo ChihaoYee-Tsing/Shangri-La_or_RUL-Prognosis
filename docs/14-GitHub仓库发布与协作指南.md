@@ -113,7 +113,7 @@ git push
 
 ## 5. 仓库设置建议（在 GitHub 网页上）
 
-- **Actions**：`.github/workflows/ci.yml` 已就绪，推送后自动跑「Python 285 项单测 + JS 语法 + 参数产物一致性」；首次可能因默认分支不是 `main` 而不触发，确认默认分支为 `main`。
+- **Actions**：`.github/workflows/ci.yml` 已就绪，推送后自动跑「Python 286 项单测 + JS 语法 + 参数产物一致性」；首次可能因默认分支不是 `main` 而不触发，确认默认分支为 `main`。
 - **Topics**：`phm`、`predictive-maintenance`、`rul`、`yudao`、`spring-boot`、`vue3`、`reliability-engineering`。
 - **Description**：设备健康度评估与剩余寿命预测系统（yudao 实验室中控扩展，论文驱动 + 可解释）。
 - 可选：`main` 分支保护（要求 PR + CI 通过）。
