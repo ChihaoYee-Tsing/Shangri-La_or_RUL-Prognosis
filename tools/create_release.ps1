@@ -94,10 +94,17 @@ if ($LASTEXITCODE -ne 0) {
 Step 'next step - create the release on the web'
 Info ('open: ' + $RepoUrl + '/releases/new?tag=' + $Tag)
 Info ('paste the content of: ' + $NotesFile)
-Info 'Attach (Assets):'
-Info '  dist\PHM-项目提交包-v0.1.zip'
-Info '  dist\PHM-项目提交包-v0.1\汇报文档-设备健康度评估与寿命预测系统-阶段汇报.docx'
-Info '  dist\导师请看这里.md'
+Info 'Attach (Assets) - files found under dist:'
+$distDir = Join-Path $Root 'dist'
+Get-ChildItem -LiteralPath $distDir -File -Filter '*.zip' -ErrorAction SilentlyContinue |
+    ForEach-Object { Info ('  ' + $_.FullName) }
+$pkgDir = Get-ChildItem -LiteralPath $distDir -Directory -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like 'PHM-*' } | Select-Object -First 1
+if ($pkgDir) {
+    Get-ChildItem -LiteralPath $pkgDir.FullName -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -in '.docx', '.md' } |
+        ForEach-Object { Info ('  ' + $_.FullName) }
+}
 Info 'Then click "Publish release" (tick "Set as the latest release").'
 
 Step 'done'
