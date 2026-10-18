@@ -14,7 +14,7 @@
 
 ## 2. 首次推送（推荐：双击脚本）
 
-运行仓库内的 `tools/push_github.ps1`（或根目录 `推送github.cmd` 若存在），等价于：
+运行仓库内的 `tools/push_github.ps1`，等价于：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1
