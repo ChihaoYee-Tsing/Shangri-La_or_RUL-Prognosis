@@ -85,6 +85,20 @@ class TestDegradationSmoothing(unittest.TestCase):
 
 class TestWindowSemantics(unittest.TestCase):
 
+    def test_windowed_filters_maintenances_and_faults(self):
+        from phm.serve import _windowed
+        days = ["2026-01-01", "2026-01-02", "2026-01-03", "2026-03-01", "2026-03-02"]
+        d = _dev(run_logs=_logs(days), accumulated_hours=40.0,
+                 maintenances=[{"maint_type": "MAINTAIN", "plan_flag": 1,
+                                "start_time": "2026-01-02"},
+                               {"maint_type": "MAINTAIN", "plan_flag": 1,
+                                "start_time": "2026-03-01"}],
+                 faults=[{"occur_time": "2026-01-02", "fault_level": 2},
+                         {"occur_time": "2026-03-02", "fault_level": 4}])
+        w = _windowed(d, 5, end_date="2026-03-02")
+        self.assertEqual({str(m["start_time"]) for m in w.maintenances}, {"2026-03-01"})
+        self.assertEqual({str(f["occur_time"]) for f in w.faults}, {"2026-03-02"})
+
     def test_windowed_uses_calendar_days(self):
         from phm.serve import _windowed
         days = ["2026-01-01", "2026-01-02", "2026-01-03", "2026-03-01", "2026-03-02"]

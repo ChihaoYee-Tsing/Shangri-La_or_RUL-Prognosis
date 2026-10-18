@@ -130,8 +130,10 @@ def _windowed(dev: DeviceEventData, days: int, end_date: Optional[str] = None) -
         importance_level=dev.importance_level, design_life_hours=dev.design_life_hours,
         accumulated_hours=max(0.0, dev.accumulated_hours - hours_after),
         run_logs=keep_logs,
-        maintenances=[m for m in dev.maintenances if lo <= str(m["start_time"])[:10] <= end],
-        faults=[f for f in dev.faults if lo <= str(f["occur_time"])[:10] <= end],
+        maintenances=[m for m in dev.maintenances
+                      if m.get("start_time") and lo_d < _dt.date.fromisoformat(str(m["start_time"])[:10]) <= end_d],
+        faults=[f for f in dev.faults
+                if f.get("occur_time") and lo_d < _dt.date.fromisoformat(str(f["occur_time"])[:10]) <= end_d],
         perf_series=dev.perf_series,
     )
 
