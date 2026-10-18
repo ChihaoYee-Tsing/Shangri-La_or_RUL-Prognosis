@@ -7,6 +7,8 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -UseSystemProxy
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -Proxy http://127.0.0.1:7890
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -ClearProxy
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -Force      (overwrite remote)
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -Rebase     (integrate remote commits)
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -DryRun
 
   Notes:
@@ -28,6 +30,8 @@ param(
     [string]$Proxy = '',
     [switch]$UseSystemProxy,
     [switch]$ClearProxy,
+    [switch]$Force,
+    [switch]$Rebase,
     [switch]$DryRun
 )
 
@@ -153,10 +157,36 @@ if (-not $pending) {
     }
 }
 
-# 6) push
+# 6) push (with non-fast-forward handling)
 Step 'push'
 & git push -u origin $Branch
-if ($LASTEXITCODE -ne 0) {
+$pushOk = ($LASTEXITCODE -eq 0)
+
+if (-not $pushOk) {
+    $remoteHeads = ((& git ls-remote --heads origin $Branch 2>$null) -join '').Trim()
+    if ($Force) {
+        Write-Host '[force] overwriting remote branch (remote content will be discarded)...' -ForegroundColor Yellow
+        & git push -u --force origin $Branch
+        $pushOk = ($LASTEXITCODE -eq 0)
+    } elseif ($remoteHeads -or $Rebase) {
+        Step 'remote already has commits - rebase with unrelated histories'
+        & git pull --rebase --allow-unrelated-histories origin $Branch
+        if ($LASTEXITCODE -eq 0) {
+            & git push -u origin $Branch
+            $pushOk = ($LASTEXITCODE -eq 0)
+        } else {
+            & git rebase --abort 2>$null
+            Write-Host '[WARN] rebase hit a conflict (usually README.md edited on GitHub).' -ForegroundColor Yellow
+            Info 'Repository was just created, so the simplest fix is to overwrite the remote:'
+            Info '    git push -u --force origin main'
+            Info 'Or resolve the conflict, then:'
+            Info '    git add -A; git rebase --continue; git push -u origin main'
+            exit 3
+        }
+    }
+}
+
+if (-not $pushOk) {
     Write-Host '[WARN] push failed.' -ForegroundColor Yellow
     Info 'Connection reset / timeout (network):'
     Info '    git config http.proxy http://127.0.0.1:7890'
@@ -164,8 +194,7 @@ if ($LASTEXITCODE -ne 0) {
     Info '    then run: git push -u origin main'
     Info '   (replace 7890 with the port of your local proxy; -UseSystemProxy detects it)'
     Info 'Remote already has commits (e.g. README created on GitHub):'
-    Info ('    git pull --rebase origin ' + $Branch)
-    Info ('    git push -u origin ' + $Branch)
+    Info '    push again with -Force to overwrite, or -Rebase to integrate'
     Info 'Authentication failed: sign in via Git Credential Manager, or use a PAT (repo scope).'
     exit 3
 }
