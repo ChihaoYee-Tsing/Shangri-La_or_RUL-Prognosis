@@ -26,12 +26,12 @@ from phm import paramspec as P  # noqa: E402
 SQL_PATH = ROOT / "yudao" / "sql" / "phm_sensor_seed.sql"
 DOC_PATH = ROOT / "docs" / "12-设备参数清单与采集SOP.md"
 
-#: 演示设备（与 phm_demo_data.sql 中的 device_code 对应）
+#: 演示设备（**只按 device_code 关联**，不硬编码自增 ID；与 phm_demo_data.sql 一致）
 DEMO_DEVICES = [
-    (1, "SLA", "sla_printer", "光固化3D打印机"),
-    (2, "VIB", "force_bench", "振动实验台"),
-    (8, "CA2", "force_bench", "三维测力跑台"),
-    (9, "3D", "sla_printer", "3D打印机"),
+    ("SLA", "sla_printer", "光固化3D打印机"),
+    ("VIB", "force_bench", "振动实验台"),
+    ("CA2", "force_bench", "三维测力跑台"),
+    ("3D", "sla_printer", "3D打印机"),
 ]
 
 
@@ -48,34 +48,50 @@ def build_sql() -> str:
     lines.append("--  数据源：algo/phm/paramspec.py（设备参数库，单一事实源）")
     lines.append("--  内容  ：4 台演示设备的最小可行参数集 + 扩展参数（仅可采集项；")
     lines.append("--            「单次打印成功率」等人工统计指标不进测点表）")
-    lines.append("--  依赖  ：phm_schema.sql（phm_device / phm_sensor 已建）；")
-    lines.append("--            设备 ID 与 phm_demo_data.sql 中的 device_code 对应：")
-    lines.append("--            SLA=1  VIB=2  CA2=8  3D=9")
+    lines.append("--  依赖  ：phm_schema.sql（phm_device / phm_sensor 已建）；phm_demo_data.sql 已插入设备")
+    lines.append("--  关联  ：按 `device_code` 关联 `phm_device`（tenant_id=0），脚本内**不硬编码设备自增 ID**")
+    lines.append("--  范围  ：仅处理 tenant_id = 0 的 4 台演示设备（SLA / VIB / CA2 / 3D）")
     lines.append("--  执行  ：mysql -uroot -p yudao < phm_sensor_seed.sql")
-    lines.append("--  幂等  ：先按 sensor_code 删除本脚本写入的测点，再插入（可重复执行）")
+    lines.append("--  幂等  ：先删除本脚本在【同一租户 + 这 4 台设备】下的测点，再插入（可重复执行）")
     lines.append("-- =====================================================================")
     lines.append("SET NAMES utf8mb4;")
     lines.append("")
     lines.append("-- ---------------------------------------------------------------------")
-    lines.append("-- 0. 幂等清理：只删本脚本会创建的编码前缀")
+    lines.append("-- 0. 前置校验：4 台演示设备必须已存在（期望 demo_devices_found = 4）")
     lines.append("-- ---------------------------------------------------------------------")
-    lines.append("DELETE FROM `phm_sensor` WHERE `sensor_code` LIKE 'SLA-%'")
-    lines.append("   OR `sensor_code` LIKE 'FRC-%' OR `sensor_code` LIKE 'EXO-%'")
-    lines.append("   OR `sensor_code` LIKE 'GEN-%';")
+    lines.append("SELECT COUNT(*) AS demo_devices_found FROM `phm_device`")
+    lines.append(" WHERE `tenant_id` = 0 AND `deleted` = b'0'")
+    lines.append("   AND `device_code` IN ('SLA', 'VIB', 'CA2', '3D');")
+    lines.append("")
+    lines.append("-- ---------------------------------------------------------------------")
+    lines.append("-- 1. 幂等清理：**限定 tenant_id + 本脚本负责的演示设备 + 编码前缀**")
+    lines.append("--    （不再对全库按前缀删除，避免误删其他租户或其他设备的测点）")
+    lines.append("-- ---------------------------------------------------------------------")
+    lines.append("DELETE FROM `phm_sensor`")
+    lines.append(" WHERE `tenant_id` = 0")
+    lines.append("   AND `device_id` IN (SELECT `id` FROM `phm_device`")
+    lines.append("        WHERE `tenant_id` = 0 AND `deleted` = b'0'")
+    lines.append("          AND `device_code` IN ('SLA', 'VIB', 'CA2', '3D'))")
+    lines.append("   AND (`sensor_code` LIKE 'SLA-%' OR `sensor_code` LIKE 'FRC-%'")
+    lines.append("        OR `sensor_code` LIKE 'EXO-%' OR `sensor_code` LIKE 'GEN-%');")
     lines.append("")
 
     total = 0
-    for device_id, code, family, name in DEMO_DEVICES:
-        rows = P.to_sensor_rows(device_id=device_id, family=family, include_extended=True)
+    for code, family, name in DEMO_DEVICES:
+        rows = P.to_sensor_rows(device_id=0, family=family, include_extended=True)
         total += len(rows)
         lines.append("-- ---------------------------------------------------------------------")
-        lines.append(f"-- {device_id}. {name}（device_id={device_id}, {code}）"
-                     f"· {P.get_family(family).name} · {len(rows)} 个测点")
+        lines.append(f"-- {name}（device_code={code}）· {P.get_family(family).name} · {len(rows)} 个测点")
+        lines.append("--   通过 device_code 关联 phm_device；设备不存在时本段不会插入任何行（不会产生孤儿测点）")
         lines.append("-- ---------------------------------------------------------------------")
         cols = ["device_id", "sensor_code", "sensor_name", "sensor_type", "metric_key",
                 "unit", "sample_rate", "position", "normal_range", "enabled",
                 "creator", "updater", "deleted", "tenant_id"]
-        lines.append("INSERT INTO `phm_sensor` (" + ", ".join(f"`{c}`" for c in cols) + ") VALUES")
+        lines.append("INSERT INTO `phm_sensor` (" + ", ".join(f"`{c}`" for c in cols) + ")")
+        lines.append("SELECT d.id, v.sensor_code, v.sensor_name, v.sensor_type, v.metric_key,")
+        lines.append("       v.unit, v.sample_rate, v.position, v.normal_range, v.enabled,")
+        lines.append("       'gen-param-artifacts', NULL, b'0', 0")
+        lines.append("FROM (")
         values = []
         for r in rows:
             def q(v):
@@ -84,17 +100,28 @@ def build_sql() -> str:
                 if isinstance(v, (int, float)):
                     return str(v)
                 return "'" + _sql_escape(str(v)) + "'"
-            values.append("  (" + ", ".join([
-                q(r["device_id"]), q(r["sensor_code"]), q(r["sensor_name"]), q(r["sensor_type"]),
-                q(r["metric_key"]), q(r["unit"]), q(r["sample_rate"]), q(r["position"]),
-                q(r["normal_range"]), q(r["enabled"]), "'gen-param-artifacts'", "NULL", "b'0'", "0",
-            ]) + ")")
-        lines.append(",\n".join(values) + ";")
+            values.append("  SELECT " + ", ".join([
+                q(r["sensor_code"]) + " AS sensor_code", q(r["sensor_name"]) + " AS sensor_name",
+                q(r["sensor_type"]) + " AS sensor_type", q(r["metric_key"]) + " AS metric_key",
+                q(r["unit"]) + " AS unit", q(r["sample_rate"]) + " AS sample_rate",
+                q(r["position"]) + " AS position", q(r["normal_range"]) + " AS normal_range",
+                q(r["enabled"]) + " AS enabled",
+            ]))
+        lines.append("\n  UNION ALL\n".join(values))
+        lines.append(") v")
+        lines.append(f"JOIN `phm_device` d ON d.`device_code` = '{code}'")
+        lines.append(" AND d.`tenant_id` = 0 AND d.`deleted` = b'0';")
         lines.append("")
 
     lines.append("-- ---------------------------------------------------------------------")
     lines.append(f"-- 合计 {total} 个测点；全部来自 algo/phm/paramspec.py")
-    lines.append("-- 校验：SELECT COUNT(*) FROM phm_sensor WHERE sensor_code LIKE 'SLA-%';")
+    lines.append("-- 校验（期望 sensor_count = " + str(total) + "）：")
+    lines.append("SELECT COUNT(*) AS sensor_count FROM `phm_sensor`")
+    lines.append(" WHERE `tenant_id` = 0 AND `creator` = 'gen-param-artifacts';")
+    lines.append("-- 关联完整性校验（期望 orphan_count = 0）：")
+    lines.append("SELECT COUNT(*) AS orphan_count FROM `phm_sensor` s")
+    lines.append(" LEFT JOIN `phm_device` d ON d.`id` = s.`device_id` AND d.`deleted` = b'0'")
+    lines.append(" WHERE s.`deleted` = b'0' AND d.`id` IS NULL;")
     lines.append("-- ---------------------------------------------------------------------")
     return "\n".join(lines) + "\n"
 

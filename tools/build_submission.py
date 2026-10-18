@@ -153,7 +153,7 @@ def build_report() -> pathlib.Path:
         "高频支线（1D-CNN/LSTM/CNN-LSTM + 分位数回归）作为可插拔升级路径。",
         "实现：Python 算法层 15 模块（只依赖 numpy）、Java 模块 143 文件、Vue3 页面 13 个、SQL 4 个脚本（14 张表）、"
         "中文文档 10 篇；另交付一个零依赖离线演示看板。",
-        "验证：Python 侧 270 项单元测试全部通过（含神经网络 300 个参数的中心差分梯度校验，最大相对误差 2.1e-6）；"
+        "验证：Python 侧 285 项单元测试全部通过（含神经网络 300 个参数的中心差分梯度校验，最大相对误差 2.1e-6）；"
         "8 个 RUL 模型在同一数据划分下完成对比评测；Java/SQL 侧通过 7 个自研检查器交叉核对；"
         "一键自检脚本 9 项全部通过。",
         "本轮新增（v1.1，吸收同事修订版精华）：设备参数库（4 族/30 参数）→ 自动生成参数清单与测点 SQL；"
@@ -221,7 +221,7 @@ def build_report() -> pathlib.Path:
     table(doc,
           ["层次", "内容", "规模"],
           [
-              ["算法层（Python，仅依赖 numpy）", "特征提取、熵权/AHP/组合赋权/马氏距离/PCA/模糊评判、Wiener（线性+非线性+随机效应 EM）、粒子滤波、相似度匹配、威布尔/NHPP、共形校准、numpy 手写 CNN/LSTM/CNN-LSTM、训练评测流水线、HTTP 算法服务", "17 个模块 + 10 个测试文件（270 项）"],
+              ["算法层（Python，仅依赖 numpy）", "特征提取、熵权/AHP/组合赋权/马氏距离/PCA/模糊评判、Wiener（线性+非线性+随机效应 EM）、粒子滤波、相似度匹配、威布尔/NHPP、共形校准、numpy 手写 CNN/LSTM/CNN-LSTM、训练评测流水线、HTTP 算法服务", "17 个模块 + 10 个测试文件（285 项）"],
               ["后端（Java 17 / Spring Boot 3.2 / MyBatis-Plus）", "设备台账、测点、健康评分、RUL 预测、模型管理、告警、数据接入、定时任务、算法服务客户端（含降级实现）", "143 个 .java（含 9 个 JUnit 测试类）"],
               ["前端（Vue3 + Element Plus）", "健康管理（含健康评分弹窗：仪表盘/雷达图/扣分项/趋势）、寿命预测、健康告警、模型管理、设备台账、健康大屏", "13 个 .vue + 8 个 .ts"],
               ["数据库（MySQL 8）", "14 张业务表 + 菜单/权限/字典/演示数据脚本", "4 个 SQL 脚本"],
@@ -241,7 +241,7 @@ def build_report() -> pathlib.Path:
     # ------------------------------------------------------------- 4 证据
     h(doc, "四、验证证据", 1)
     h(doc, "4.1 单元测试（当前环境实跑）", 2)
-    p(doc, f"命令：python -m unittest discover -s tests -t .　结果：Ran 270 tests — OK（{TODAY} 复跑通过）")
+    p(doc, f"命令：python -m unittest discover -s tests -t .　结果：Ran 285 tests — OK（{TODAY} 复跑通过）")
     bullets(doc, [
         "神经网络梯度校验：对 Dense / Conv1d / LSTM / 完整 CNN-LSTM 的**每一个参数张量**做中心差分校验，"
         "最大相对误差 2.1e-6（判据 <1e-5）。",
@@ -445,7 +445,7 @@ def build_report() -> pathlib.Path:
 
     h(doc, "附录 A：当前环境可执行命令（算法层）", 1)
     code(doc, "cd phm-system\\algo\n"
-              "python -m unittest discover -s tests -t .          # 270 项测试\n"
+              "python -m unittest discover -s tests -t .          # 285 项测试\n"
               "python -m phm.train --dataset synthetic --quick     # 8 模型对比评测\n"
               "powershell -File ..\\tools\\serve.cmd               # 算法服务 + 演示看板")
     h(doc, "附录 B：提交包内容索引", 1)
@@ -534,7 +534,7 @@ def build_shortcomings_md() -> pathlib.Path:
 | 5 | 随机效应 Wiener 未采样未来扩散 | 已修 | 逆高斯首达时间抽样；原始 PICP 0.225 → 0.825 |
 | 6 | 健康分与真实故障无验证 | 数据核对完成、分析未开始 | `docs/17` CA2 数据缺口清单（G1/G2/G3/G6 阻塞） |
 
-> 详见 `docs/16`（逐条回应）与 `docs/17`（真实场景数据核对）。
+> 详见 `docs/16`（逐条回应）与 `docs/17`（真实场景数据核对）。\n\n## 6. 第二轮外部评审（2026-10）整改状态\n\n| # | 问题 | 状态 |\n| --- | --- | --- |\n| 1 | 测点 SQL 设备ID不一致/跨租户删除 | 已修（按 device_code 关联 + 租户/设备限定 + 孤儿校验） |\n| 2 | 算法服务无安全边界 | 已修（POST 强制/CORS 默认关闭/体积与并发限制/可选 Token/400） |\n| 3 | 健康评分窗口未生效 | 已修（先窗口再评分；日历天窗口；趋势同窗口） |\n| 4 | 维度评分缺陷（缺失语义/性能下降） | 已修（未知不当作 0；方向可配；data_quality 输出） |\n| 5 | 平滑吞掉故障尖峰 | 已修（因果平滑 + 保留原始值） |\n| 6 | CI sql_check 参数错误 | 已修 |\n| 7 | 测试数量不一致 | 已统一为 285 |\n| 8-14 | Java/Python 对拍、模型闭环、唯一键、C-MAPSS 工况、真实数据、文档状态、窄表 | 未修/部分，见 docs/18 §3 |\n\n> 详见 `docs/18-第二轮评审整改记录.md`。
 """
     out = ROOT / "docs" / "10-不足与改进.md"
     out.write_text(md, encoding="utf-8")
@@ -621,7 +621,7 @@ def build_cover_note() -> pathlib.Path:
 
 **已在当前环境实跑验证**
 
-* Python 算法层 **270 项单元测试全部通过**，含神经网络 300 个参数的中心差分梯度校验（最大相对误差 2.1e-6）；
+* Python 算法层 **285 项单元测试全部通过**，含神经网络 300 个参数的中心差分梯度校验（最大相对误差 2.1e-6）；
 * **8 个 RUL 模型**在同一数据划分下完成对比评测（随机效应 Wiener / 粒子滤波 / 相似度 / 1D-CNN / LSTM / CNN-LSTM 等）；
 * 演示看板与算法服务可运行（`tools/serve.cmd` → <http://127.0.0.1:9100/>），
   健康评分弹窗内含**参数级偏离度热图**（指出"哪个参数在恶化"、FPT 退化起点、偏离最大的参数）；
@@ -652,7 +652,7 @@ def build_cover_note() -> pathlib.Path:
 
 ```powershell
 cd <PHM>\algo
-python -m unittest discover -s tests -t .         # 270 项测试
+python -m unittest discover -s tests -t .         # 285 项测试
 python -m phm.train --dataset synthetic --quick    # 8 模型对比评测
 cd <PHM> && .\启动演示看板.cmd                      # 算法服务 + 演示看板
 # 浏览器打开 http://127.0.0.1:9100/ →「健康管理」→ 点某设备「健康评分」

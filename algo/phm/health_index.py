@@ -455,7 +455,14 @@ class LowFreqHealthEvaluator:
 
     # -- maint：维保依从性 ------------------------------------------------
     def _score_maint(self, d: DeviceEventData) -> Optional[float]:
-        if not d.maintenances and not d.run_logs:
+        """维保依从性。
+
+        ⚠️ 缺失语义（2026-10 评审 #4）：**没有维保记录 ≠ 维保不合规**。
+        ``d.maintenances`` 为空时返回 ``None``（该维度不参与加权，权重重新归一化），
+        并在 ``data_quality()`` 中标记 ``maintRecords=0/insufficient``；
+        只有"存在维保记录但不合规"才扣分。
+        """
+        if not d.maintenances:
             return None
         plan_period = self._maint_period_days(d)
         window_days = float(self.rule.window_days)
@@ -491,6 +498,17 @@ class LowFreqHealthEvaluator:
 
     # -- fault：加权故障频次 + MTBF + 停机 --------------------------------
     def _score_fault(self, d: DeviceEventData) -> Optional[float]:
+        """故障历史评分。
+
+        ⚠️ 缺失语义（2026-10 评审 #4）：无故障记录可能是"真的没故障"，也可能是"故障数据没采集"。
+        若设备**既无故障记录也无任何维保/维修记录**，无法区分两者 → 返回 ``None``（未知、不参与加权）；
+        有事件类记录（维保/维修）而无故障 → 视为"确实未发生故障"。
+        """
+        if not d.faults:
+            event_records = [m for m in d.maintenances if str(m.get("maint_type", "")).upper()
+                             in ("REPAIR", "MAINTAIN", "INSPECT", "CALIBRATE", "更换", "维修")]
+            if not event_records:
+                return None
         if not d.faults and not d.run_logs:
             return None
         weighted = 0.0
@@ -552,12 +570,44 @@ class LowFreqHealthEvaluator:
         mon = monotonicity(x)
         tre = trendability(t, x)
         rob = robustness(t, x)
-        # 归一化退化增量：相对首值的变化比例（假设为退化型指标，越大越差）
-        rng = float(np.max(x) - np.min(x))
+        # 归一化退化增量：相对首值的变化比例
         delta = float(x[-1] - x[0]) / (abs(float(x[0])) + 1e-9)
-        degrade = min(1.0, max(0.0, delta / 0.5))     # 变化 50% 视为完全退化
-        score = 100.0 * (1.0 - 0.7 * degrade) - 15.0 * (1.0 - rob)
+        direction = str(getattr(self.rule, "perf_direction", "deviation")).lower()
+        if direction == "increasing_worse":
+            degrade_raw = max(0.0, delta)          # 越大越差
+        elif direction == "decreasing_worse":
+            degrade_raw = max(0.0, -delta)         # 越小越差（效率/压力/精度类）
+        else:
+            degrade_raw = abs(delta)               # 默认：两个方向的显著偏离都视为退化信号
+        degrade = min(1.0, degrade_raw / 0.5)      # 变化 50% 视为完全退化
+        # 强单调退化趋势额外加权（单调性/趋势性此前计算了却未参与评分）
+        trend_boost = 0.15 * max(0.0, float(mon)) if degrade > 0 else 0.0
+        score = 100.0 * (1.0 - 0.7 * min(1.0, degrade + trend_boost)) - 15.0 * (1.0 - rob)
         return float(np.clip(score, 0.0, 100.0))
+
+    def data_quality(self, d: DeviceEventData) -> dict:
+        """数据质量与维度可用性（与分数分离输出，避免"缺数据"被当作"确定状态"）.
+
+        ``dimension_status`` 取值：``computed``（有数据参与评分）/ ``insufficient``（数据缺失，已排除）。
+        """
+        dims = {
+            "run": len(d.run_logs) > 0,
+            "maint": len(d.maintenances) > 0,
+            "fault": bool(d.faults) or any(
+                str(m.get("maint_type", "")).upper() in ("REPAIR", "MAINTAIN", "INSPECT", "CALIBRATE",
+                                                        "更换", "维修")
+                for m in d.maintenances),
+            "env": any(r.get("env_temp") is not None or r.get("env_humidity") is not None
+                       for r in d.run_logs),
+            "perf": bool(d.perf_series and len(d.perf_series[1]) >= 5),
+        }
+        return {
+            "records": {"runLogs": len(d.run_logs), "maintenances": len(d.maintenances),
+                        "faults": len(d.faults)},
+            "dimensionStatus": {k: ("computed" if v else "insufficient") for k, v in dims.items()},
+            "missingReason": {k: ("no data" if not v else None) for k, v in dims.items()},
+            "windowDays": int(self.rule.window_days),
+        }
 
     # ---------------- 权重标定 ----------------
     def calibrate(self, score_matrix: Sequence[Dict[str, Optional[float]]]) -> Dict[str, object]:
@@ -746,6 +796,19 @@ def fuse_with_reliability(hi_indicator: float, weibull_fit: Optional[dict] = Non
             "hiFused": round(fused, 2), "gamma": gamma, "basis": basis}
 
 
+def _causal_ma(x: np.ndarray, window: int) -> np.ndarray:
+    """因果滑动平均：``y[i]`` 只使用 ``x[0..i]``（在线可用，且不改变因果结构）."""
+    w = max(int(window), 1)
+    if w <= 1 or x.size <= 1:
+        return np.asarray(x, dtype=float).copy()
+    c = np.cumsum(np.concatenate([[0.0], np.asarray(x, dtype=float)]))
+    out = np.empty(x.size, dtype=float)
+    for i in range(x.size):
+        lo = max(0, i - w + 1)
+        out[i] = (c[i + 1] - c[lo]) / float(i + 1 - lo)
+    return out
+
+
 def build_degradation_series(device: DeviceEventData, window: int = 14) -> Tuple[np.ndarray, np.ndarray]:
     """由低频运行/故障记录构造**单调退化序列**，作为 RUL 模型的输入.
 
@@ -796,12 +859,10 @@ def build_degradation_series(device: DeviceEventData, window: int = 14) -> Tuple
         xs.append(d_val)
     t = np.asarray(ts, dtype=float)
     x = np.asarray(xs, dtype=float)
+    # 降噪必须是**因果**的（只用过去），并且不能压低故障尖峰：
+    # 旧实现用居中卷积 + 边界补零，会把一次严重故障的尖峰削平，导致阈值永远不触发。
+    # 现在：因果滑动平均 → 与原始序列取逐点最大（保留尖峰）→ 累积最大（单调不减）。
     if x.size >= window and window > 1:
-        k = np.ones(window) / window
-        x = np.convolve(x, k, mode="same")
-        # 卷积边界修正：前 window//2 点用累积均值
-        for i in range(min(window // 2, x.size)):
-            x[i] = float(np.mean(xs[:i + 1]))
-    # 退化量必须单调不减（损伤不可逆）：取累积最大值
-    x = np.maximum.accumulate(x)
+        x = _causal_ma(x, window)
+    x = np.maximum.accumulate(np.maximum(x, np.asarray(xs, dtype=float)))
     return t, x

@@ -1,0 +1,124 @@
+# -*- coding: utf-8 -*-
+"""第二轮评审（2026-10）回归测试：窗口/缺失语义/性能方向/平滑保留尖峰/服务参数."""
+import unittest
+
+import numpy as np
+
+from phm import config as C
+from phm.health_index import (DeviceEventData, LowFreqHealthEvaluator,
+                              build_degradation_series)
+
+
+def _dev(**kw):
+    base = dict(device_id=1, device_code="T1", device_name="测试设备", device_model="T",
+                dept_name="D", lifecycle_stage_name="使用", category="测试",
+                importance_level=3, design_life_hours=10000.0, accumulated_hours=0.0,
+                run_logs=[], maintenances=[], faults=[], perf_series=None)
+    base.update(kw)
+    return DeviceEventData(**base)
+
+
+def _rule(**kw):
+    return C.HealthRule(rule_code="t", rule_name="t", **kw)
+
+
+def _logs(days):
+    return [{"run_date": d, "run_hours": 8.0, "start_count": 1} for d in days]
+
+
+class TestMissingDataSemantics(unittest.TestCase):
+
+    def test_missing_maintenance_is_unknown_not_zero(self):
+        ev = LowFreqHealthEvaluator(_rule())
+        d = _dev(run_logs=_logs(["2026-01-01", "2026-01-02"]))
+        self.assertIsNone(ev._score_maint(d), "没有维保记录应视为未知，而不是 0 分")
+
+    def test_no_fault_but_no_event_data_is_unknown(self):
+        ev = LowFreqHealthEvaluator(_rule())
+        d = _dev(run_logs=_logs(["2026-01-01", "2026-01-02"]))
+        self.assertIsNone(ev._score_fault(d), "既无故障也无维保/维修记录时不能断定'没故障'")
+
+    def test_no_fault_with_event_records_scores_high(self):
+        ev = LowFreqHealthEvaluator(_rule())
+        d = _dev(run_logs=_logs(["2026-01-01", "2026-01-02"]),
+                 maintenances=[{"maint_type": "INSPECT", "plan_flag": 1,
+                                "start_time": "2026-01-02"}])
+        score = ev._score_fault(d)
+        self.assertIsNotNone(score)
+        self.assertGreater(float(score), 90.0)
+
+    def test_data_quality_reports_insufficient_dimensions(self):
+        ev = LowFreqHealthEvaluator(_rule())
+        q = ev.data_quality(_dev(run_logs=_logs(["2026-01-01"])))
+        self.assertEqual(q["dimensionStatus"]["maint"], "insufficient")
+        self.assertEqual(q["dimensionStatus"]["run"], "computed")
+        self.assertEqual(q["records"]["maintenances"], 0)
+
+
+class TestPerfDirection(unittest.TestCase):
+
+    def test_perf_declining_series_is_penalized(self):
+        ev = LowFreqHealthEvaluator(_rule())
+        d = _dev(perf_series=(list(range(5)), [100.0, 90.0, 80.0, 70.0, 60.0]))
+        score = float(ev._score_perf(d))
+        self.assertLess(score, 60.0, f"性能从 100 降到 60 应显著扣分，实际 {score}")
+
+    def test_perf_increasing_worse_mode(self):
+        ev = LowFreqHealthEvaluator(_rule(perf_direction="increasing_worse"))
+        t = list(range(5))
+        down = float(ev._score_perf(_dev(perf_series=(t, [100.0, 90.0, 80.0, 70.0, 60.0]))))
+        up = float(ev._score_perf(_dev(perf_series=(t, [60.0, 70.0, 80.0, 90.0, 100.0]))))
+        self.assertGreaterEqual(down, 95.0, "increasing_worse 模式下下降是改善，不应扣分")
+        self.assertLess(up, 60.0, "increasing_worse 模式下上升应扣分")
+
+
+class TestDegradationSmoothing(unittest.TestCase):
+
+    def test_keeps_fault_spike_above_threshold(self):
+        days = [f"2026-01-{d:02d}" for d in range(1, 21)]
+        d = _dev(run_logs=_logs(days), design_life_hours=10000.0,
+                 faults=[{"occur_time": "2026-01-10", "fault_level": 4, "downtime_hours": 5.0}])
+        _t, x = build_degradation_series(d, window=14)
+        self.assertGreaterEqual(float(np.max(x)), 1.0,
+                                "一次四级故障应使退化量达到/超过阈值，不能被平滑吞掉")
+
+
+class TestWindowSemantics(unittest.TestCase):
+
+    def test_windowed_uses_calendar_days(self):
+        from phm.serve import _windowed
+        days = ["2026-01-01", "2026-01-02", "2026-01-03", "2026-03-01", "2026-03-02"]
+        d = _dev(run_logs=_logs(days), accumulated_hours=40.0)
+        w = _windowed(d, 5, end_date="2026-01-03")
+        kept = {str(r["run_date"]) for r in w.run_logs}
+        self.assertEqual(kept, {"2026-01-01", "2026-01-02", "2026-01-03"},
+                         f"以 01-03 为末端的 5 天窗口应保留前三日，实际 {kept}")
+        self.assertAlmostEqual(float(w.accumulated_hours), 24.0, places=6,
+                               msg="累计小时数应回退到窗口末端")
+
+
+class TestServiceHardening(unittest.TestCase):
+
+    def test_train_extra_args_forwards_data_dir_and_subset(self):
+        from phm.serve import _train_extra_args
+        args = _train_extra_args({"dataDir": "datasets/CMAPSS", "subset": "FD002"})
+        self.assertEqual(args, ["--data-dir", "datasets/CMAPSS", "--subset", "FD002"])
+
+    def test_train_task_prune_keeps_dict_bounded(self):
+        from phm.serve import TRAIN_TASKS, _prune_train_tasks
+        TRAIN_TASKS.clear()
+        for i in range(60):
+            TRAIN_TASKS[f"t{i}"] = {"taskId": f"t{i}", "status": 3, "startTime": 0}
+        _prune_train_tasks()
+        self.assertLessEqual(len(TRAIN_TASKS), 50)
+        TRAIN_TASKS.clear()
+
+    def test_post_only_paths_contain_side_effect_endpoints(self):
+        from phm.serve import GET_ONLY_PATHS, POST_ONLY_PATHS
+        self.assertIn("/api/v1/model/train", POST_ONLY_PATHS)
+        self.assertIn("/api/v1/health-index/calculate", POST_ONLY_PATHS)
+        self.assertIn("/api/v1/model/train-status", GET_ONLY_PATHS)
+
+
+if __name__ == "__main__":
+    unittest.main()

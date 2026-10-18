@@ -27,6 +27,7 @@ import threading
 import time
 import traceback
 import uuid
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -80,6 +81,27 @@ def _to_event_data(dev: dict, data: dict) -> DeviceEventData:
     )
 
 
+# ---- 服务安全/资源边界（2026-10 评审 #2；均可用环境变量覆盖）----
+MAX_BODY_BYTES = int(os.environ.get("PHM_MAX_BODY_BYTES", str(2 * 1024 * 1024)))
+MAX_TRAIN_CONCURRENCY = int(os.environ.get("PHM_MAX_TRAIN_CONCURRENCY", "2"))
+TRAIN_TASKS_MAX = int(os.environ.get("PHM_TRAIN_TASKS_MAX", "50"))
+TRAIN_TASKS_TTL = int(os.environ.get("PHM_TRAIN_TASKS_TTL", "3600"))
+API_TOKEN = os.environ.get("PHM_API_TOKEN", "").strip()
+ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("PHM_CORS_ORIGINS", "").split(",") if o.strip()]
+POST_ONLY_PATHS = {"/api/v1/health-index/calculate", "/api/v1/rul/predict",
+                   "/api/v1/reliability/weibull", "/api/v1/model/train"}
+GET_ONLY_PATHS = {"/api/v1/health", "/api/v1/demo/devices", "/api/v1/health-index/trend",
+                  "/api/v1/alarm/list", "/api/v1/model/list", "/api/v1/model/train-status"}
+
+
+class _HttpError(Exception):
+    """带 HTTP 状态码的显式错误（用于 400/401/405/413/429 等契约状态）."""
+
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
 def _windowed(dev: DeviceEventData, days: int, end_date: Optional[str] = None) -> DeviceEventData:
     """保留 ``(end_date - days, end_date]`` 区间内的记录（用于健康趋势的时间窗回溯）.
 
@@ -93,10 +115,12 @@ def _windowed(dev: DeviceEventData, days: int, end_date: Optional[str] = None) -
     dates = sorted(str(r["run_date"])[:10] for r in dev.run_logs)
     if not dates:
         return dev
+    import datetime as _dt
     end = end_date or dates[-1]
-    lo_idx = max(0, len(dates) - days)
-    lo = dates[lo_idx]
-    keep_logs = [r for r in dev.run_logs if lo <= str(r["run_date"])[:10] <= end]
+    end_d = _dt.date.fromisoformat(str(end)[:10])
+    lo_d = end_d - _dt.timedelta(days=max(1, int(days)))   # 日历天窗口，而不是"记录条数窗口"
+    keep_logs = [r for r in dev.run_logs
+                 if lo_d < _dt.date.fromisoformat(str(r["run_date"])[:10]) <= end_d]
     hours_after = float(sum(float(r.get("run_hours") or 0.0) for r in dev.run_logs
                             if str(r["run_date"])[:10] > end))
     return DeviceEventData(
@@ -127,11 +151,13 @@ def ensure_state(force: bool = False) -> Dict[str, Any]:
         rule = C.HealthRule(rule_code="lab-default", rule_name="实验室设备通用健康评分规则",
                             method="COMBINED_WEIGHT", window_days=180, rul_threshold=60.0)
         evaluator = LowFreqHealthEvaluator(rule)
-        score_matrix = [evaluator.dimension_scores(d) for d in event_devices]
+        # 评分前先按规则窗口截取数据（否则 windowDays 只改分母、不改参与计算的记录）
+        windowed_devices = [_windowed(d, int(rule.window_days)) for d in event_devices]
+        score_matrix = [evaluator.dimension_scores(d) for d in windowed_devices]
         calib = evaluator.calibrate(score_matrix)
 
         health = {}
-        for d, sc in zip(event_devices, score_matrix):
+        for d, sc in zip(windowed_devices, score_matrix):
             health[d.device_id] = evaluator.evaluate(d, sc)
 
         # ---- 趋势：每月一个点，窗口为该月末往前 90 天（各点结束日期不同）----
@@ -144,7 +170,7 @@ def ensure_state(force: bool = False) -> Dict[str, Any]:
                 last_d = _dt.date.fromisoformat(last)
                 for i in range(12):                  # i=0 最早，i=11 最近
                     end = (last_d - _dt.timedelta(days=30 * (11 - i))).isoformat()
-                    w = _windowed(d, 90, end_date=end)
+                    w = _windowed(d, int(rule.window_days), end_date=end)
                     sc = evaluator.dimension_scores(w)
                     try:
                         r = evaluator.evaluate(w, sc)
@@ -360,11 +386,24 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type,Authorization")
-        self.send_header("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
+        self._send_cors_headers()
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_cors_headers(self) -> None:
+        """默认不开放跨源；仅当 PHM_CORS_ORIGINS 配置了白名单且请求 Origin 命中时才回显."""
+        origin = self.headers.get("Origin") if self.headers else None
+        if origin and origin in ALLOWED_ORIGINS:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type,Authorization")
+            self.send_header("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
+
+    def _authorized(self) -> bool:
+        if not API_TOKEN:
+            return True
+        auth = (self.headers.get("Authorization") or "") if self.headers else ""
+        return auth == ("Bearer " + API_TOKEN)
 
     def _send_file(self, path: Path) -> None:
         if not path.exists() or not path.is_file():
@@ -384,8 +423,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def _read_body(self) -> dict:
         n = int(self.headers.get("Content-Length") or 0)
-        if n <= 0:
+        if n < 0:
+            raise _HttpError(400, "非法的 Content-Length")
+        if n == 0:
             return {}
+        if n > MAX_BODY_BYTES:
+            raise _HttpError(413, f"请求体过大（{n} > {MAX_BODY_BYTES} 字节）")
         raw = self.rfile.read(n)
         try:
             return json.loads(raw.decode("utf-8"))
@@ -397,21 +440,27 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 路由 ----
     def do_OPTIONS(self):   # noqa: N802
+        origin = self.headers.get("Origin") if self.headers else None
+        if not origin or origin not in ALLOWED_ORIGINS:
+            return self._send_json({"error": "CORS 未开放（未配置 PHM_CORS_ORIGINS 白名单）"}, 403)
         self._send_json({"ok": True})
 
     def do_GET(self):       # noqa: N802
+        self._dispatch("GET")
+
+    def _dispatch(self, method: str) -> None:
         try:
-            self._route("GET")
+            self._route(method)
+        except _HttpError as exc:
+            self._send_json({"error": str(exc)}, exc.status)
+        except (ValueError, KeyError, TypeError) as exc:
+            self._send_json({"error": f"请求参数错误：{exc}"}, 400)
         except Exception as exc:                      # noqa: BLE001
             traceback.print_exc()
             self._send_json({"error": str(exc)}, 500)
 
     def do_POST(self):      # noqa: N802
-        try:
-            self._route("POST")
-        except Exception as exc:                      # noqa: BLE001
-            traceback.print_exc()
-            self._send_json({"error": str(exc)}, 500)
+        self._dispatch("POST")
 
     def _route(self, method: str) -> None:
         from urllib.parse import parse_qs, urlparse
@@ -419,6 +468,12 @@ class Handler(BaseHTTPRequestHandler):
         path = parsed.path
         query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
         body = self._read_body() if method == "POST" else {}
+
+        # 方法与副作用边界：训练/计算接口不允许用 GET 触发
+        if method == "GET" and path in POST_ONLY_PATHS:
+            return self._send_json({"error": f"{path} 只允许 POST"}, 405)
+        if method == "POST" and path in GET_ONLY_PATHS:
+            return self._send_json({"error": f"{path} 只允许 GET"}, 405)
 
         if path.startswith("/api/v1/"):
             return self._api(method, path, query, body)
@@ -495,11 +550,14 @@ class Handler(BaseHTTPRequestHandler):
                     evaluator = LowFreqHealthEvaluator(
                         _dc_replace(st["evaluator"].rule, window_days=wd))
                     st["evaluators"][wd] = evaluator
-            sc = evaluator.dimension_scores(dev)
+            # 窗口必须**同时作用于参与计算的记录集合**，而不只是公式分母
+            dev_w = _windowed(dev, int(evaluator.rule.window_days))
+            sc = evaluator.dimension_scores(dev_w)
             try:
-                res = evaluator.evaluate(dev, sc)
+                res = evaluator.evaluate(dev_w, sc)
             except ValueError as exc:
-                return self._send_json({"error": str(exc), "code": 1050000011}, 200)
+                return self._send_json({"error": str(exc), "code": 1050000011}, 400)
+            res["dataQuality"] = evaluator.data_quality(dev_w)
             res["calcTime"] = time.strftime("%Y-%m-%d %H:%M:%S")
             res["weights"] = st["calibration"]
             res["windowDays"] = int(evaluator.rule.window_days)
@@ -700,6 +758,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(r)
 
         if path == "/api/v1/model/train":
+            if not self._authorized():
+                return self._send_json({"error": "unauthorized"}, 401)
+            _prune_train_tasks()
+            active = sum(1 for task in TRAIN_TASKS.values() if task.get("status") in (1, 2))
+            if active >= MAX_TRAIN_CONCURRENCY:
+                return self._send_json({"error": "训练任务并发已达上限，请稍后重试",
+                                        "active": active, "limit": MAX_TRAIN_CONCURRENCY}, 429)
+            dataset = str(body.get("dataset") or "synthetic")
+            if dataset == "cmapss" and not (body.get("dataDir") or body.get("data_dir")):
+                return self._send_json({"error": "dataset=cmapss 时必须提供 dataDir"}, 400)
             task_id = uuid.uuid4().hex[:12]
             TRAIN_TASKS[task_id] = {"taskId": task_id, "status": 1, "progress": 0,
                                     "metrics": {}, "log": "任务已创建\n", "startTime": time.time()}
@@ -714,6 +782,32 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json(t)
 
         self._send_json({"error": f"未知接口 {path}"}, 404)
+
+
+def _prune_train_tasks() -> None:
+    """清理过期/超量的训练任务记录，避免全局 TRAIN_TASKS 无限增长."""
+    now = time.time()
+    expired = [tid for tid, task in TRAIN_TASKS.items()
+               if task.get("status") in (3, 4) and now - float(task.get("startTime") or now) > TRAIN_TASKS_TTL]
+    for tid in expired:
+        TRAIN_TASKS.pop(tid, None)
+    if len(TRAIN_TASKS) > TRAIN_TASKS_MAX:
+        finished = sorted((tid for tid, task in TRAIN_TASKS.items() if task.get("status") in (3, 4)),
+                          key=lambda tid: TRAIN_TASKS[tid].get("startTime") or 0)
+        for tid in finished[:len(TRAIN_TASKS) - TRAIN_TASKS_MAX]:
+            TRAIN_TASKS.pop(tid, None)
+
+
+def _train_extra_args(body: dict) -> list:
+    """把 dataDir / subset 等必要参数透传给训练 CLI（此前被丢弃，导致只能跑合成数据）."""
+    extra = []
+    data_dir = body.get("dataDir") or body.get("data_dir")
+    if data_dir:
+        extra += ["--data-dir", str(data_dir)]
+    subset = body.get("subset")
+    if subset:
+        extra += ["--subset", str(subset)]
+    return extra
 
 
 def _json_default(o):

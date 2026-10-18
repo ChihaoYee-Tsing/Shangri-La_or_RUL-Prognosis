@@ -369,3 +369,20 @@
 **约定**：当算法服务拒绝请求模型（例如 CNN/LSTM 无可用权重）时，Java 回退内置
 `WIENER_NONLINEAR`，**必须**在响应中标记 `INTERNAL_FALLBACK` 并给出原因与 traceId，
 不得把内置预测伪装成请求模型的结果；内置模型也不可用时应显式报错（`ALGORITHM_SERVICE_ERROR`）。
+
+
+---
+
+## 附录 E · 算法服务安全与错误状态码（2026-10 评审 #2 增补）
+
+| 项 | 默认 | 环境变量 |
+| --- | --- | --- |
+| 监听地址 | `127.0.0.1` | `--host` |
+| 跨源 | **默认不开放**；仅回显白名单 | `PHM_CORS_ORIGINS=http://a,http://b` |
+| 请求体上限 | 2 MB（超出 413） | `PHM_MAX_BODY_BYTES` |
+| 训练并发上限 | 2（超出 429） | `PHM_MAX_TRAIN_CONCURRENCY` |
+| 训练任务保留 | 50 条 / 1 小时（可清理） | `PHM_TRAIN_TASKS_MAX`、`PHM_TRAIN_TASKS_TTL` |
+| 服务间鉴权 | 关闭（演示）；开启后 POST 需 `Authorization: Bearer <token>` | `PHM_API_TOKEN` |
+
+**方法与状态码**：`/health-index/calculate`、`/rul/predict`、`/reliability/weibull`、`/model/train` 只允许 POST（GET→405）；
+参数错误→400；请求体过大→413；并发超限→429；未鉴权→401；未知路径→404。

@@ -24,7 +24,8 @@ jobs:
         run: |
           python tools/contract_check.py yudao/yudao-module-phm/src
           python tools/permission_check.py yudao/yudao-module-phm/src yudao/sql/phm_menu.sql
-          python tools/sql_check.py yudao/sql
+          python tools/sql_check.py yudao/sql/phm_schema.sql yudao/sql/phm_dict.sql \
+            yudao/sql/phm_menu.sql yudao/sql/phm_demo_data.sql yudao/sql/phm_sensor_seed.sql
       - name: 参数产物一致性（docs/12 与 phm_sensor_seed.sql 不漂移）
         run: python tools/gen_param_artifacts.py --check
 

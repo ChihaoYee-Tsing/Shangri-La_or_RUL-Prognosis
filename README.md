@@ -63,7 +63,7 @@ python -m phm.serve --port 9100
 
 ```powershell
 cd <PHM>\algo
-python -m unittest discover -s tests -t . -v        # 270 项单元测试（含数值梯度校验）
+python -m unittest discover -s tests -t . -v        # 285 项单元测试（含数值梯度校验）
 python -m phm.train --dataset synthetic --quick     # 训练+评测流水线（仿真基准）
 python -m phm.train --dataset cmapss --data-dir datasets/CMAPSS --subset FD001 --model all
                                                     # 真实 C-MAPSS（需先下载，见 docs/03）
@@ -165,7 +165,7 @@ python -m phm.train --dataset cmapss --data-dir datasets/CMAPSS --subset FD001 -
 
 | 验收项 | 命令 | 实测结果 |
 | --- | --- | --- |
-| Python 单元测试 | `python -m unittest discover -s tests -t .` | **Ran 270 tests — OK**（含 CNN/LSTM/CNN-LSTM 全部 300 个参数的**中心差分梯度校验**，最大相对误差 2.1e-6；以及算法服务外部数据路径 16 项回归） |
+| Python 单元测试 | `python -m unittest discover -s tests -t .` | **Ran 285 tests — OK**（含 CNN/LSTM/CNN-LSTM 全部 300 个参数的**中心差分梯度校验**，最大相对误差 2.1e-6；以及算法服务外部数据路径 16 项回归） |
 | 全模型训练评测 | `python -m phm.train --dataset synthetic --n-train 60 --n-test 40 --model all --epochs 8` | 上表 8 个模型全部跑通（123 s） |
 | Java 跨文件符号一致性 | `python tools/java_symbol_check.py yudao/yudao-module-phm/src` | 143 文件、0 重名类、0 缺失 import、0 package/目录不一致、0 命名空间错位 |
 | Java↔SQL 权限一致性 | `python tools/permission_check.py <src> yudao/sql/phm_menu.sql` | Java 15 个权限标识 = 菜单 15 个，**0 缺失（无 403 风险）、0 冗余** |
@@ -224,7 +224,7 @@ RUL 同理：带 `series` 时按请求序列做单轨迹拟合，`threshold` **�
   需先安装 Git（`winget install -e --id Git.Git`，装完重开终端）。
 - **只打印将执行的命令**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\push_github.ps1 -DryRun`
 - 详细说明（认证方式 / 日常更新 / 仓库设置 / 常见错误）：[`docs/14-GitHub仓库发布与协作指南.md`](docs/14-GitHub仓库发布与协作指南.md)
-- **CI**：`.github/workflows/ci.yml` —— Python 270 项单测 + 契约/权限/SQL/参数产物一致性 + 前端 JS 语法与绘图断言。
+- **CI**：`.github/workflows/ci.yml` —— Python 285 项单测 + 契约/权限/SQL/参数产物一致性 + 前端 JS 语法与绘图断言。
 - **发布新版本**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools\create_release.ps1`（先 `-DryRun` 预览）→ 打 annotated tag 并推送 → 按提示在网页创建 Release；
   本版发布说明已备好：[`docs/releases/v1.2.0.md`](docs/releases/v1.2.0.md)，流程见
   [`docs/15-GitHub-Releases发布说明.md`](docs/15-GitHub-Releases发布说明.md)。

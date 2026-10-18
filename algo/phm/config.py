@@ -107,6 +107,9 @@ class HealthRule:
     ahp_matrix: List[List[float]] | None = None
     window_days: int = 180
     rul_threshold: float = FAILURE_THRESHOLD_HI
+    #: 性能序列的退化方向：deviation=双向偏离即退化（默认，避免"下降不扣分"）
+    #: increasing_worse=越大越差；decreasing_worse=越小越差
+    perf_direction: str = "deviation"
     level_thresholds: List[tuple] = field(default_factory=lambda: list(HEALTH_LEVEL_THRESHOLDS))
 
     def to_dict(self) -> dict:
