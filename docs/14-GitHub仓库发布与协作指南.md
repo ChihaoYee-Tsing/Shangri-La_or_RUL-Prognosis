@@ -125,7 +125,7 @@ git push
 | `git: command not found` | 未安装 Git → `winget install -e --id Git.Git`，重开终端 |
 | `Authentication failed` | 用 PAT 或 GCM 登录；确认账号对仓库有写权限 |
 | `Recv failure: Connection was reset` | 网络层被 RST → 配 git 代理（见 §3.1） |
-| `! [rejected] main -> main (fetch first)` | 远端已有提交 → `git pull --rebase origin main` 后 `git push` |
+| `! [rejected] main -> main (fetch first)` | 远端已有提交（建仓时自动生成的 README）。二选一：①**覆盖远端**（推荐，仓库刚建）：`git push -u --force origin main`；②**合并远端**：`git pull --rebase --allow-unrelated-histories origin main`（README 冲突时保留本地：`git checkout --theirs README.md && git add README.md && git rebase --continue`），再 `git push -u origin main` |
 | `fatal: remote origin already exists` | 脚本已处理（`set-url`）；手工执行时用 `git remote set-url origin ...` |
 | 中文文件名显示乱码 | 仓库统一 UTF-8；Windows 上设置 `git config core.quotepath false` |
 | 文件过大被拒 | 本仓库 `dist/`、`artifacts/`、`yudao-src/`、`algo/datasets/` 已在 `.gitignore` 排除 |
