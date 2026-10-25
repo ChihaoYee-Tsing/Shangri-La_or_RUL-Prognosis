@@ -958,6 +958,14 @@ def evaluate_external_payload(body: dict) -> dict:
             for it in subs:
                 if isinstance(it, dict) and it.get("key") in DIM_ORDER and it.get("score") is not None:
                     dim_scores.setdefault(str(it["key"]), float(it["score"]))
+        # 兼容 Java 旧快照的扁平键：runScore/maintScore/faultScore/envScore/perfScore（R-28）
+        for k in DIM_ORDER:
+            v = feats.get(k + "Score")
+            if v is not None and k not in dim_scores:
+                try:
+                    dim_scores[k] = float(v)
+                except (TypeError, ValueError):
+                    pass
 
     # ---- series → perf 维度（唯一能从原始序列合法推出的维度） ----
     series = _parse_json_field(body.get("series"))

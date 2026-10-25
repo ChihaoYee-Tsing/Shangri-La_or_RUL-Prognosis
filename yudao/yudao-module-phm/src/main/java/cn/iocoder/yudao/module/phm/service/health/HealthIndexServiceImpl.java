@@ -145,6 +145,12 @@ public class HealthIndexServiceImpl implements HealthIndexService {
     private static final double MIN_EFFECTIVE_DEDUCTION = 0.01d;
 
     /**
+     * R-28：算法服务与内置实现的 HI 最大允许偏差（分）。超过则认为入参/口径不一致，
+     * 拒绝覆盖内置结果（典型：只传 series → 算法只算 perf 单维）。
+     */
+    private static final double ALGO_HI_MAX_DEVIATION = 20d;
+
+    /**
      * 维度键（顺序固定：run / maint / fault / env / perf，与 {@code dim_weights} JSON 一致）
      */
     private static final String[] DIMENSION_KEYS = new String[]{"run", "maint", "fault", "env", "perf"};
@@ -970,11 +976,31 @@ public class HealthIndexServiceImpl implements HealthIndexService {
         ruleSnapshot.put("ahpMatrix", rule == null ? null : rule.getAhpMatrix());
         ruleSnapshot.put("rulThreshold", failureThreshold);
         ruleSnapshot.put("weights", respVO.getFeatureSnapshot().get("weights"));
+        // R-28：把 Java 已算好的五维分与权重传给算法服务，避免算法只能从 series 推 perf 单维。
+        Map<String, Double> dimScores = new LinkedHashMap<>();
+        Map<String, Double> dimWeights = new LinkedHashMap<>();
+        if (respVO.getSubScores() != null) {
+            for (SubScoreVO sub : respVO.getSubScores()) {
+                if (sub.getKey() == null) {
+                    continue;
+                }
+                if (sub.getScore() != null) {
+                    dimScores.put(sub.getKey(), sub.getScore());
+                }
+                if (sub.getWeight() != null) {
+                    dimWeights.put(sub.getKey(), sub.getWeight());
+                }
+            }
+        }
+        if (!dimWeights.isEmpty()) {
+            ruleSnapshot.put("weights", dimWeights);
+        }
         return AlgoHealthIndexReqDTO.builder()
                 .deviceId(device.getId())
                 .deviceCode(device.getDeviceCode())
                 .category(device.getCategory())
                 .features(respVO.getFeatureSnapshot())
+                .dimScores(dimScores)
                 .series(series)
                 .method(method.getMethod())
                 .windowDays(windowDays)
@@ -986,6 +1012,21 @@ public class HealthIndexServiceImpl implements HealthIndexService {
      * 用算法服务结果覆盖内置结果（仅覆盖非空字段）
      */
     private void mergeAlgoResult(HealthIndexRespVO respVO, AlgoHealthIndexRespDTO algo) {
+        // R-28：偏差守卫——算法与内置 HI 差距过大时拒绝覆盖，保留内置综合分并记录原因
+        Double builtinHi = respVO.getHiScore();
+        if (builtinHi != null && algo.getHiScore() != null
+                && Math.abs(algo.getHiScore() - builtinHi) > ALGO_HI_MAX_DEVIATION) {
+            log.warn("[mergeAlgoResult][算法 HI({}) 与内置 HI({}) 偏差超过 {}，保留内置结果；"
+                            "请检查是否漏传 dimScores/weights]",
+                    algo.getHiScore(), builtinHi, ALGO_HI_MAX_DEVIATION);
+            Map<String, Object> snap = respVO.getFeatureSnapshot() == null
+                    ? new LinkedHashMap<>() : respVO.getFeatureSnapshot();
+            snap.put("algorithmMismatch", Boolean.TRUE);
+            snap.put("algorithmHiScore", algo.getHiScore());
+            snap.put("builtinHiScore", builtinHi);
+            respVO.setFeatureSnapshot(snap);
+            return;
+        }
         if (algo.getHiScore() != null) {
             respVO.setHiScore(round(algo.getHiScore(), 2));
         }

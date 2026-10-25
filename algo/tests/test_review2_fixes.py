@@ -179,3 +179,33 @@ class TestSafeTrainTask(unittest.TestCase):
         self.assertEqual(serve.TRAIN_TASKS["t1"]["status"], 4)
         self.assertIn("boom", serve.TRAIN_TASKS["t1"]["error"])
         serve.TRAIN_TASKS.clear()
+
+
+class TestExternalHealthPayload(unittest.TestCase):
+
+    def test_dim_scores_used_instead_of_series_single_dim(self):
+        from phm.serve import evaluate_external_payload
+        body = {"deviceId": 1,
+                "dimScores": {"run": 88, "maint": 79, "fault": 95, "env": 90, "perf": 80},
+                "rule": {"weights": {"run": 0.3, "maint": 0.2, "fault": 0.2, "env": 0.1, "perf": 0.2}}}
+        out = evaluate_external_payload(body)
+        self.assertFalse(out["partial"])
+        expect = 0.3 * 88 + 0.2 * 79 + 0.2 * 95 + 0.1 * 90 + 0.2 * 80
+        self.assertAlmostEqual(out["hiScore"], round(expect, 2), places=1)
+
+    def test_series_only_is_partial_and_marked(self):
+        from phm.serve import evaluate_external_payload
+        body = {"deviceId": 1, "series": {"t": list(range(10)),
+                                          "x": [100, 98, 97, 95, 94, 92, 91, 89, 88, 86]}}
+        out = evaluate_external_payload(body)
+        self.assertTrue(out["partial"])
+        self.assertEqual(len(out["missingDims"]), 4)
+        self.assertIn("perf", [s["key"] for s in out["subScores"] if s["score"] is not None])
+
+    def test_flat_run_score_keys_are_accepted(self):
+        from phm.serve import evaluate_external_payload
+        body = {"deviceId": 1, "features": {"runScore": 88, "maintScore": 79}}
+        out = evaluate_external_payload(body)
+        got = {s["key"]: s["score"] for s in out["subScores"] if s["score"] is not None}
+        self.assertEqual(got.get("run"), 88.0)
+        self.assertEqual(got.get("maint"), 79.0)

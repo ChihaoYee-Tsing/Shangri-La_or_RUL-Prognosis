@@ -39,6 +39,12 @@ public class AlgoHealthIndexReqDTO {
      */
     private Map<String, Object> features;
     /**
+     * 五维得分（run/maint/fault/env/perf）：Java 已算好的维度分。
+     * <p>R-28：必须传这个；只传 series 时算法侧只能推出 perf 单维，
+     * 综合 HI 会被单维分数覆盖（实测 81.7 → 30.0）。
+     */
+    private Map<String, Double> dimScores;
+    /**
      * 退化序列（低频设备与 C-MAPSS 共用格式）
      */
     private AlgoSeriesDTO series;

@@ -386,3 +386,15 @@
 
 **方法与状态码**：`/health-index/calculate`、`/rul/predict`、`/reliability/weibull`、`/model/train` 只允许 POST（GET→405）；
 参数错误→400；请求体过大→413；并发超限→429；未鉴权→401；未知路径→404。
+
+
+---
+
+## 附录 F · 健康指数算法服务入参（R-28）
+
+- Java 调 `POST /api/v1/health-index/calculate` 时必须同时传 **`dimScores`**（五维：run/maint/fault/env/perf）
+  与 **`rule.weights`**（或 `rule.dimWeights`）；
+- 只传 `series` 时：算法侧**只能**计算 `perf` 维度，返回 `partial=true` 与 `missingDims`，不得把该单维分数当综合 HI；
+- Java 侧合并加保护：算法 HI 与内置 HI 偏差 **> 20 分**时拒绝覆盖，保留内置结果，并在
+  `featureSnapshot` 记录 `algorithmMismatch/algorithmHiScore/builtinHiScore`；
+- 兼容旧快照：`features.runScore/maintScore/...` 扁平键会被识别为对应维度分。
