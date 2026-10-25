@@ -359,6 +359,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                                              seed=args.seed + 1)
     tr, te, thr, fusion_stats = compose_degradation_ex(ds, train_units=fit_units)
     y_true = np.clip(np.asarray(ds.test_rul, dtype=float), 0, args.clip)
+    # 评审 R-01：截断真值会夸大"模型提升"。保留标准口径（clip），同时用**未截断真值**
+    # 再算一套指标，二者必须同时报告；预测值本身仍按工程上限 clip。
+    y_true_raw = np.asarray(ds.test_rul, dtype=float)
     print(f"[数据] 训练单元 {len(ds.train_units)} = 拟合 {len(fit_units)} + 校准 {len(cal_units)}；"
           f"测试单元 {len(ds.test_units)}，通道 {ds.n_sensors}，阈值 w={thr:.3f}，"
           f"用时 {time.time() - t0:.1f}s")
@@ -374,13 +377,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if "mean" in wanted:
         r = predict_mean(ds, args.clip)
-        results["mean"] = _score("mean", r, y_true)
+        results["mean"] = _score("mean", r, y_true, y_true_raw)
         predictions["mean"] = r["pred"].tolist()
     if "wiener" in wanted or "pf" in wanted:
         r, re_model = predict_wiener(ds, tr, te, thr, args.clip, conf=args.confidence,
                                      fit_units=fit_units)
         if "wiener" in wanted:
-            results["wiener"] = _score("wiener", r, y_true)
+            results["wiener"] = _score("wiener", r, y_true, y_true_raw)
             predictions["wiener"] = r["pred"].tolist()
         if args.calibrate and re_model is not None:
             cal = conformal_calibration(cal_units, fusion_stats, thr, args.clip, re_model,
@@ -391,7 +394,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                          note=(r.get("note", "") +
                                f" | 共形校准 q={cal['q']:.2f}（校准集 {cal['nCalibration']} 台，"
                                f"名义覆盖 {args.confidence:.0%}）"))
-            results["wiener+conformal"] = _score("wiener+conformal", r_cal, y_true)
+            results["wiener+conformal"] = _score("wiener+conformal", r_cal, y_true, y_true_raw)
             results["wiener+conformal"]["conformal"] = cal
             cal["nFitUnits"] = len(fit_units)
             cal["calibrationUnitsDisjoint"] = True
@@ -399,11 +402,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             predictions["wiener+conformal"] = r["pred"].tolist()
         if "pf" in wanted and re_model is not None:
             rp = predict_pf(ds, te, thr, args.clip, re_model, conf=args.confidence)
-            results["pf"] = _score("pf", rp, y_true)
+            results["pf"] = _score("pf", rp, y_true, y_true_raw)
             predictions["pf"] = rp["pred"].tolist()
     if "similarity" in wanted:
         r = predict_similarity(ds, tr, te, args.clip, conf=args.confidence, fit_units=fit_units)
-        results["similarity"] = _score("similarity", r, y_true)
+        results["similarity"] = _score("similarity", r, y_true, y_true_raw)
         predictions["similarity"] = r["pred"].tolist()
     for arch in ("cnn", "lstm", "cnn_lstm"):
         if arch not in wanted:
@@ -414,7 +417,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         except ImportError as exc:
             print(f"[跳过] {arch}: {exc}")
             continue
-        results[arch] = _score(arch, r, y_true)
+        results[arch] = _score(arch, r, y_true, y_true_raw)
         predictions[arch] = r["pred"].tolist()
 
     # ---------------- 输出 ----------------
@@ -427,13 +430,30 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
               f"{m.get('alpha_lambda@0.1', float('nan')):>10.3f}"
               f"{m.get('picp', float('nan')):>8.3f}{m.get('mpiw', float('nan')):>9.1f}")
 
+    # R-01：未截断真值口径（同一预测值，只换评估真值）——用于检验"提升"是否来自截断
+    print("\n--- 未截断真值口径（同一预测，仅评估真值不截断；预测仍受 clip 上限）---")
+    h2 = f"{'模型':<12}{'RMSE_raw':>10}{'MAE_raw':>9}{'Score_raw':>12}{'Bias_raw':>10}"
+    print(h2)
+    print("-" * len(h2))
+    for name, m in results.items():
+        if "rmse_raw" not in m:
+            continue
+        print(f"{name:<12}{m['rmse_raw']:>10.2f}{m['mae_raw']:>9.2f}"
+              f"{m['score_raw']:>12.1f}{m['bias_raw']:>10.2f}")
+
     payload = {
         "runId": Path(run_id).name,
         "dataset": args.dataset, "subset": args.subset if args.dataset == "cmapss" else None,
         "nTrain": len(ds.train_units), "nTest": len(ds.test_units),
         "sensorCount": ds.n_sensors, "clip": args.clip, "window": args.window,
         "epochs": args.epochs, "threshold": thr,
-        "yTrue": y_true.tolist(), "metrics": results, "predictions": predictions,
+        "yTrue": y_true.tolist(), "yTrueRaw": y_true_raw.tolist(),
+        "metrics": results,
+        "metricsRaw": {k: {kk: v[kk] for kk in ("rmse_raw", "mae_raw", "score_raw", "bias_raw")
+                           if kk in v} for k, v in results.items()},
+        "evalNote": ("metrics=按 clip 截断真值（标准基准口径）；metricsRaw=未截断真值口径。"
+                     "两者必须同时报告，禁止只报对模型有利的口径。"),
+        "predictions": predictions,
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
         "elapsedSec": round(time.time() - t0, 1),
         "note": ("仿真数据仅用于流水线验证；论文精度必须用真实 C-MAPSS/PRONOSTIA/XJTU-SY 数据复现"
@@ -445,7 +465,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     return 0
 
 
-def _score(name: str, r: Dict[str, np.ndarray], y_true: np.ndarray) -> dict:
+def _score(name: str, r: Dict[str, np.ndarray], y_true: np.ndarray,
+           y_true_raw: np.ndarray | None = None) -> dict:
     pred = np.asarray(r["pred"], dtype=float)
     lower = np.asarray(r.get("lower", pred), dtype=float)
     upper = np.asarray(r.get("upper", pred), dtype=float)
@@ -456,6 +477,11 @@ def _score(name: str, r: Dict[str, np.ndarray], y_true: np.ndarray) -> dict:
            "alpha_lambda@0.1": round(alpha_lambda_accuracy(y_true, pred, 0.10), 4),
            "bias": round(float(np.mean(pred - y_true)), 3),
            "note": r.get("note", "")}
+    if y_true_raw is not None:
+        out["rmse_raw"] = round(rmse(y_true_raw, pred), 3)
+        out["mae_raw"] = round(mae(y_true_raw, pred), 3)
+        out["score_raw"] = round(nasa_score(y_true_raw, pred), 2)
+        out["bias_raw"] = round(float(np.mean(pred - y_true_raw)), 3)
     if np.any(upper > lower):
         out["picp"] = round(picp(y_true, lower, upper), 4)
         out["mpiw"] = round(float(np.mean(upper - lower)), 2)

@@ -136,3 +136,46 @@ class TestServiceHardening(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFuzzyEndpoints(unittest.TestCase):
+
+    def test_full_score_maps_to_top_level(self):
+        from phm.health_index import fuzzy_evaluate
+        out = fuzzy_evaluate([100.0] * 5, [0.2] * 5)
+        self.assertEqual(out["level_max_name"], "优")
+        self.assertGreaterEqual(out["crisp_score"], 90.0)
+        self.assertEqual(out["membership"]["优"], 1.0)
+
+    def test_zero_score_maps_to_bottom_level(self):
+        from phm.health_index import fuzzy_evaluate
+        out = fuzzy_evaluate([0.0] * 5, [0.2] * 5)
+        self.assertEqual(out["level_max_name"], "故障")
+        self.assertEqual(out["membership"]["故障"], 1.0)
+
+
+class TestRawEvaluation(unittest.TestCase):
+
+    def test_score_reports_unclipped_truth(self):
+        from phm.train import _score
+        r = {"pred": np.array([50.0, 60.0])}
+        out = _score("m", r, np.array([50.0, 60.0]), np.array([80.0, 60.0]))
+        self.assertAlmostEqual(out["rmse"], 0.0)
+        self.assertGreater(out["rmse_raw"], 0.0)
+        self.assertIn("score_raw", out)
+        self.assertIn("bias_raw", out)
+
+
+class TestSafeTrainTask(unittest.TestCase):
+
+    def test_exception_marks_task_failed(self):
+        from unittest import mock
+        from phm import serve
+        serve.TRAIN_TASKS.clear()
+        serve.TRAIN_TASKS["t1"] = {"taskId": "t1", "status": 1, "progress": 0,
+                                   "log": "", "startTime": 0.0}
+        with mock.patch.object(serve, "_run_train_task", side_effect=RuntimeError("boom")):
+            serve._safe_train_task("t1", {})
+        self.assertEqual(serve.TRAIN_TASKS["t1"]["status"], 4)
+        self.assertIn("boom", serve.TRAIN_TASKS["t1"]["error"])
+        serve.TRAIN_TASKS.clear()

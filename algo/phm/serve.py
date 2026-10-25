@@ -767,13 +767,22 @@ class Handler(BaseHTTPRequestHandler):
             if active >= MAX_TRAIN_CONCURRENCY:
                 return self._send_json({"error": "训练任务并发已达上限，请稍后重试",
                                         "active": active, "limit": MAX_TRAIN_CONCURRENCY}, 429)
+            try:
+                n_train = int(body.get("nTrain", body.get("n_train", 60)) or 60)
+                epochs = int(body.get("epochs", 30) or 30)
+            except (TypeError, ValueError):
+                return self._send_json({"error": "nTrain/epochs 必须为整数"}, 400)
+            if n_train < 8:
+                return self._send_json({"error": "nTrain 必须 >= 8（过小会让训练退化/挂起）"}, 400)
+            if not (1 <= epochs <= 2000):
+                return self._send_json({"error": "epochs 超出范围 [1, 2000]"}, 400)
             dataset = str(body.get("dataset") or "synthetic")
             if dataset == "cmapss" and not (body.get("dataDir") or body.get("data_dir")):
                 return self._send_json({"error": "dataset=cmapss 时必须提供 dataDir"}, 400)
             task_id = uuid.uuid4().hex[:12]
             TRAIN_TASKS[task_id] = {"taskId": task_id, "status": 1, "progress": 0,
                                     "metrics": {}, "log": "任务已创建\n", "startTime": time.time()}
-            threading.Thread(target=_run_train_task, args=(task_id, body), daemon=True).start()
+            threading.Thread(target=_safe_train_task, args=(task_id, body), daemon=True).start()
             return self._send_json({"taskId": task_id})
 
         if path == "/api/v1/model/train-status":
@@ -789,6 +798,12 @@ class Handler(BaseHTTPRequestHandler):
 def _prune_train_tasks() -> None:
     """清理过期/超量的训练任务记录，避免全局 TRAIN_TASKS 无限增长."""
     now = time.time()
+    # 卡死任务（status 1/2 超过 TTL）也要清理，否则并发配额会被永久占满
+    stuck = [tid for tid, task in TRAIN_TASKS.items()
+             if task.get("status") in (1, 2) and now - float(task.get("startTime") or now) > TRAIN_TASKS_TTL]
+    for tid in stuck:
+        TRAIN_TASKS[tid].update(status=4, progress=100, endTime=now,
+                                error="训练超时（TTL），已自动取消")
     expired = [tid for tid, task in TRAIN_TASKS.items()
                if task.get("status") in (3, 4) and now - float(task.get("startTime") or now) > TRAIN_TASKS_TTL]
     for tid in expired:
@@ -1157,6 +1172,19 @@ def _model_metrics_snapshot() -> dict:
         return {}
     return {"rmse": best["rmse"], "mae": best["mae"], "score": best["score"],
             "picp": best.get("picp"), "source": best["modelCode"]}
+
+
+def _safe_train_task(task_id: str, body: dict) -> None:
+    """训练线程兜底：任何异常/BaseException 都必须把任务状态落为失败，不能永久停在 1/2."""
+    try:
+        _run_train_task(task_id, body)
+    except BaseException as exc:                      # noqa: BLE001 - 线程顶层必须兜底
+        task = TRAIN_TASKS.get(task_id)
+        if task is not None:
+            task.update(status=4, progress=100, endTime=time.time(),
+                        error=f"{type(exc).__name__}: {exc}",
+                        log=str(task.get("log", "")) + f"\n[FATAL] {type(exc).__name__}: {exc}\n")
+        traceback.print_exc()
 
 
 def _run_train_task(task_id: str, body: dict) -> None:

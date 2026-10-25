@@ -291,13 +291,14 @@ public class RulPredictionServiceImpl implements RulPredictionService {
                 && (rulModelRegistry.isAlgorithmOnly(algorithmType)
                 || !rulModelRegistry.isBuiltIn(degradationModel));
         RulModel.Predict prediction;
-        Map<String, Object> metrics;
+        Map<String, Object> metrics = null;
         RulModelRouting routing;
         if (useAlgorithm) {
             try {
                 prediction = predictByAlgorithmService(reqVO, series, threshold, confidence, horizon,
                         algorithmType, modelCode);
                 routing = RulModelRouting.algorithmService(requestedModel, algorithmType, traceId);
+                metrics = backtestMetrics(device, prediction, degradationModel, threshold, confidence, horizon);
             } catch (Exception ex) {
                 // 算法服务拒绝/失败 → 内置回退，但必须显式标记 + WARN（含 traceId）
                 String fallbackModel = RulModelEnum.WIENER_NONLINEAR.getModel();

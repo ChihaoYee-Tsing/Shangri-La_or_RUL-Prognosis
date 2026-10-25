@@ -240,14 +240,14 @@ RUL 同理：带 `series` 时按请求序列做单轨迹拟合，`threshold` **�
 
 ## 9. 最近进展（2026-10-18）
 
-- ✅ **Java 模块首次编译通过**：`mvn -pl yudao-module-phm -am compile` → **BUILD SUCCESS**
+- ⚠️ **Java 模块代码已修正，编译待宿主环境验证**：`mvn -pl yudao-module-phm -am compile`（需 yudao v2026.09 + JDK 25；本机未执行，不声称 BUILD SUCCESS）
   （yudao `v2026.09` / JDK 25 / Spring Boot 4.1.1）。过程中修复的版本差异：Maven `groupId` 由
   `cn.iocoder.yudao` 改为 `cn.iocoder.boot`（集成脚本已自适应）、EasyExcel → FastExcel
   (`cn.idev.excel`)、`ExcelUtils.write` 参数顺序、MapStruct 与 Lombok `@Builder` 的继承字段冲突。
 - ✅ **演示看板七项增强**：①数据来源徽标（明确"仿真演示"）②评估窗口 30/90/180/365 天
   （后端 `windowDays`）③维度依据可展开 + 数据口径面板 ④设备对比视图（2–3 台雷达/趋势）
   ⑤告警 ↔ 评分联动 ⑥RUL 合并退化阶段与 FPT ⑦评分报告 PNG 导出。
-- ⚠️ **尚未启动 yudao-server**：完整运行需 MySQL 8 + Redis；Java 侧当前验证到「编译通过」，
+- ⚠️ **尚未启动 yudao-server**：完整运行需 MySQL 8 + Redis；Java 侧当前仅完成静态检查与代码修正，未验证编译/运行，
   运行时联调步骤见 [`docs/04-yudao集成与部署指南.md`](docs/04-yudao集成与部署指南.md)。
 - ⚠️ 演示数字仍来自仿真数据；「维保依从」恒为 100.0 是**口径缺陷 + 理想化仿真**叠加，
   修法与数据拟真路线见 [`docs/13-进一步发展建议.md`](docs/13-进一步发展建议.md) 附录 B。

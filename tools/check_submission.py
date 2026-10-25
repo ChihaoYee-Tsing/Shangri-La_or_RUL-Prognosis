@@ -33,7 +33,8 @@ EXPECT_IN_ZIP = [
 
 #: 不允许出现在包内文本里的当前环境痕迹（发给导师的包必须是路径无关的）。
 #: 注意：这里刻意用字符串拼接而不是字面量，否则本文件自己会命中"路径泄漏"（自指误报）。
-LOCAL_MARKERS = ["FTRC" + "CTV", "Desktop" + "\\big new", "Desktop" + "/big new"]
+LOCAL_MARKERS = ["FTRC" + "CTV", "Desktop" + "\\big new", "Desktop" + "/big new",
+                 ".dsh" + "-runtimes", "dsh" + "-runtimes"]
 TEXT_EXT = {".md", ".txt", ".cmd", ".ps1", ".py", ".json", ".yml", ".yaml", ".sql", ".ts",
             ".vue", ".java", ".xml", ".bat"}
 
@@ -84,7 +85,8 @@ def main() -> int:
             if not any(key in n for n in names):
                 print(f"       [FAIL] 缺少 {key}"); ok = False
         dirty = [n for n in names if ("__pycache__" in n) or (".bak-" in n) or ("_unittest_" in n)
-                 or n.endswith(".pyc")]
+                 or n.endswith((".pyc", ".log", ".err", ".tmp"))
+                 or n.startswith("artifacts/") or "/artifacts/" in n or n.startswith("logs/")]
         if dirty:
             print(f"       [FAIL] 含 {len(dirty)} 个应排除文件，例如 {dirty[:3]}"); ok = False
 

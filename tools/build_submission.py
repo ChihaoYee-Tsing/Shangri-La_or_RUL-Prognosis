@@ -159,7 +159,7 @@ def build_report() -> pathlib.Path:
         "本轮新增（v1.1，吸收同事修订版精华）：设备参数库（4 族/30 参数）→ 自动生成参数清单与测点 SQL；"
         "参数级稳健偏离度热图（含演示看板面板 + 25 项绘制断言）；FPT（连续触发）+ 数据驱动多阶段划分，"
         "均落在既有契约与「算法层只依赖 numpy」的约束内。",
-        "诚实边界：Java/Vue/SQL **尚未完成运行时验证**（Java 已编译通过）——当前环境已装 JDK 17 + Maven 3.10，但缺 yudao 源码仓库、`~/.m2` 为空、且自动化环境 运行环境无外网（Maven 实测报 `Invalid Version Range Request`）；深度学习模型仅在仿真数据上训练；"
+        "诚实边界：Java/Vue/SQL **尚未完成运行时验证**（Java 编译未验证）——当前环境已装 JDK 17 + Maven 3.10，但缺 yudao 源码仓库、`~/.m2` 为空、且自动化环境 运行环境无外网（Maven 实测报 `Invalid Version Range Request`）；深度学习模型仅在仿真数据上训练；"
         "论文级精度数字尚需真实公开数据集复现。",
     ])
 
@@ -419,7 +419,7 @@ def build_report() -> pathlib.Path:
                "Java 端到端跑通",
                "① 有网终端跑包内 `构建yudao模块.cmd`；② 修编译错误；③ 执行 5 个 SQL；④ 启动 yudao-server；"
                "⑤ 前端挂载并看热图；⑥ 录 1 台设备数据",
-               "`BUILD SUCCESS` ×2；启动日志出现 PHM RUL；5 菜单可见；健康评分弹窗出分；"
+               "`mvn compile` 成功（待宿主环境验证）；启动日志出现 PHM RUL；5 菜单可见；健康评分弹窗出分；"
                "分数随记录变化；库表行数核对通过"],
               ["阶段二（2–6 周）\n论文可用指标",
                "公开数据集上可对比、可复现",
@@ -481,7 +481,7 @@ def build_shortcomings_md() -> pathlib.Path:
 
 | # | 不足 | 影响 | 改进方向 |
 | --- | --- | --- | --- |
-| 1 | **Java 已编译通过、运行时未验证；Vue/SQL 未验证**（yudao v2026.09 / JDK25 下 `mvn compile` BUILD SUCCESS；尚无 MySQL/Redis，服务未启动；Vue 未构建；SQL 未在真实库执行） | 静态检查只能覆盖类问题，覆盖不了运行期行为、Spring 装配、SQL 方言、前端渲染 | P0：建 MySQL/Redis → 执行 SQL → 启动 yudao-server → 端到端验收 |
+| 1 | **Java 代码已修正、编译未验证；运行时未验证；Vue/SQL 未验证**（yudao v2026.09 / JDK25 下 `mvn compile` 尚待执行；尚无 MySQL/Redis，服务未启动；Vue 未构建；SQL 未在真实库执行） | 静态检查只能覆盖类问题，覆盖不了运行期行为、Spring 装配、SQL 方言、前端渲染 | P0：建 MySQL/Redis → 执行 SQL → 启动 yudao-server → 端到端验收 |
 | 2 | 前端零自动化测试 | 布局/事件/暗色主题未验证 | 引入 Playwright/Vitest；先做"菜单可见 + 弹窗出分"冒烟用例 |
 | 3 | 算法服务为演示级（stdlib HTTP、单进程、无鉴权/限流） | 仅适用于内网可信场景 | 换 FastAPI/Spring Boot 服务；加鉴权、超时、限流、并发与可观测性 |
 | 4 | 无端到端集成测试 | Python↔Java 的真实 HTTP 联调未验证 | 测试容器 + WireMock/Testcontainers 做契约测试 |
@@ -534,7 +534,8 @@ def build_shortcomings_md() -> pathlib.Path:
 | 5 | 随机效应 Wiener 未采样未来扩散 | 已修 | 逆高斯首达时间抽样；原始 PICP 0.225 → 0.825 |
 | 6 | 健康分与真实故障无验证 | 数据核对完成、分析未开始 | `docs/17` CA2 数据缺口清单（G1/G2/G3/G6 阻塞） |
 
-> 详见 `docs/16`（逐条回应）与 `docs/17`（真实场景数据核对）。\n\n## 6. 第二轮外部评审（2026-10）整改状态\n\n| # | 问题 | 状态 |\n| --- | --- | --- |\n| 1 | 测点 SQL 设备ID不一致/跨租户删除 | 已修（按 device_code 关联 + 租户/设备限定 + 孤儿校验） |\n| 2 | 算法服务无安全边界 | 已修（POST 强制/CORS 默认关闭/体积与并发限制/可选 Token/400） |\n| 3 | 健康评分窗口未生效 | 已修（先窗口再评分；日历天窗口；趋势同窗口） |\n| 4 | 维度评分缺陷（缺失语义/性能下降） | 已修（未知不当作 0；方向可配；data_quality 输出） |\n| 5 | 平滑吞掉故障尖峰 | 已修（因果平滑 + 保留原始值） |\n| 6 | CI sql_check 参数错误 | 已修 |\n| 7 | 测试数量不一致 | 已统一为 286 |\n| 8-14 | Java/Python 对拍、模型闭环、唯一键、C-MAPSS 工况、真实数据、文档状态、窄表 | 未修/部分，见 docs/18 §3 |\n\n> 详见 `docs/18-第二轮评审整改记录.md`。
+> 详见 `docs/16`（逐条回应）与 `docs/17`（真实场景数据核对）。\n\n## 6. 第二轮外部评审（2026-10）整改状态\n\n| # | 问题 | 状态 |\n| --- | --- | --- |\n| 1 | 测点 SQL 设备ID不一致/跨租户删除 | 已修（按 device_code 关联 + 租户/设备限定 + 孤儿校验） |\n| 2 | 算法服务无安全边界 | 已修（POST 强制/CORS 默认关闭/体积与并发限制/可选 Token/400） |\n| 3 | 健康评分窗口未生效 | 已修（先窗口再评分；日历天窗口；趋势同窗口） |\n| 4 | 维度评分缺陷（缺失语义/性能下降） | 已修（未知不当作 0；方向可配；data_quality 输出） |\n| 5 | 平滑吞掉故障尖峰 | 已修（因果平滑 + 保留原始值） |\n| 6 | CI sql_check 参数错误 | 已修 |\n| 7 | 测试数量不一致 | 已统一为 286 |\n| 8-14 | Java/Python 对拍、模型闭环、唯一键、C-MAPSS 工况、真实数据、文档状态、窄表 | 未修/部分，见 docs/18 §3 |
+| 15 | 2026-10-25 批次1：R-27/53/41/21/01/06 | 已修：Java 变量、包排除、自检退出码、训练校验、评估双口径、模糊端点 |\n\n> 详见 `docs/18-第二轮评审整改记录.md`。
 """
     out = ROOT / "docs" / "10-不足与改进.md"
     out.write_text(md, encoding="utf-8")
@@ -547,7 +548,9 @@ def build_shortcomings_md() -> pathlib.Path:
 #: `_incoming` 存放"外部送来的包（如同事修订版）"的解压内容与摘要，
 #: 属于分析用的临时材料，绝不能进提交包（体积大、且是别人的代码）。
 EXCLUDE_DIR_PARTS = {"__pycache__", "dist", ".ipynb_checkpoints", "_incoming", "yudao-src",
-                      ".git", "datasets"}
+                      ".git", "datasets", "artifacts", "logs"}
+#: 运行工件/日志绝不能进提交包（含本机绝对路径与调试输出）。
+EXCLUDE_SUFFIXES = {".log", ".err", ".tmp", ".bak"}
 EXCLUDE_NAME_PREFIX = ("_unittest_", "_probe_mkdir")
 
 
@@ -569,6 +572,9 @@ def build_zip(docx: pathlib.Path, cover: pathlib.Path | None = None) -> pathlib.
             rel = f.relative_to(ROOT)
             parts = set(rel.parts)
             if parts & EXCLUDE_DIR_PARTS:
+                skipped += 1
+                continue
+            if f.suffix.lower() in EXCLUDE_SUFFIXES:
                 skipped += 1
                 continue
             if f.suffix in (".pyc", ".pyo") or ".bak-" in f.name:

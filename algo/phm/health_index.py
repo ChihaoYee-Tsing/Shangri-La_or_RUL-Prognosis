@@ -362,9 +362,21 @@ def fuzzy_evaluate(scores: Sequence[float], weights: Sequence[float],
     w = w / w.sum() if w.sum() > 0 else np.full(w.size, 1.0 / w.size)
     levels = sorted(sets.keys())
     R = np.zeros((s.size, len(levels)))
+    # R-06：梯形隶属度在 x<=a 或 x>=d 时为 0，导致 x=100（满分）所有等级隶属度全 0。
+    # 端点必须归入端点等级：x >= 最高等级的 c → 优；x <= 最低等级的 b → 故障。
+    top_level = max(levels, key=lambda lv: LEVEL_CENTERS[lv])      # 等级 key 升序不代表优劣
+    bottom_level = min(levels, key=lambda lv: LEVEL_CENTERS[lv])
+    top_idx = levels.index(top_level)
+    bottom_idx = levels.index(bottom_level)
+    top_c = float(sets[top_level][2])
+    bottom_b = float(sets[bottom_level][1])
     for j, val in enumerate(s):
         for l_i, l in enumerate(levels):
             R[j, l_i] = trapezoid_membership(float(val), sets[l])
+        if float(val) >= top_c:
+            R[j, top_idx] = 1.0
+        if float(val) <= bottom_b:
+            R[j, bottom_idx] = 1.0
     B = w @ R
     total = float(B.sum())
     Bn = B / total if total > 1e-12 else np.full(len(levels), 1.0 / len(levels))
