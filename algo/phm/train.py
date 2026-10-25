@@ -454,6 +454,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "evalNote": ("metrics=按 clip 截断真值（标准基准口径）；metricsRaw=未截断真值口径。"
                      "两者必须同时报告，禁止只报对模型有利的口径。"),
         "predictions": predictions,
+        "seed": args.seed,
         "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
         "elapsedSec": round(time.time() - t0, 1),
         "note": ("仿真数据仅用于流水线验证；论文精度必须用真实 C-MAPSS/PRONOSTIA/XJTU-SY 数据复现"
