@@ -356,13 +356,22 @@ def reliability_report(intervals: Sequence[float], censored: Optional[Sequence[f
         out["weibull"] = w.to_dict()
         out["conditionalMedianResidualLife"] = conditional_median_residual_life(
             w.beta, w.eta, float(max(times)))
-        out["predictable"] = w.beta > 1.05
-        out["conclusion"] = (
-            f"形状参数β={w.beta:.3f}>{1.05}，处于耗损期，可用威布尔模型做寿命预测；"
-            f"建议以 B10={w.b10:.1f} 作为预防性更换参考时点"
-            if w.beta > 1.05 else
-            f"形状参数β={w.beta:.3f}≤{1.05}，未呈现耗损性退化特征（{w.stage}），"
-            f"不建议直接外推剩余寿命，应以状态监测与维保优化为主")
+        if w.beta_at_bound:
+            # R-05：β 撞界通常意味着样本间隔过于一致/样本量过小，形状参数不可辨识。
+            # 此时 B10 与"更换时点"只是搜索边界的产物，不能作为业务建议。
+            out["predictable"] = False
+            out["conclusion"] = (
+                f"形状参数β={w.beta:.3f} 撞到搜索边界（样本间隔过于一致或样本量过小），"
+                "形状参数不可辨识：**不给出 B10 或更换时点建议**；"
+                "请补充真实故障时间戳/扩大聚合范围后重算")
+        else:
+            out["predictable"] = w.beta > 1.05
+            out["conclusion"] = (
+                f"形状参数β={w.beta:.3f}>{1.05}，处于耗损期，可用威布尔模型做寿命预测；"
+                f"建议以 B10={w.b10:.1f} 作为预防性更换参考时点"
+                if w.beta > 1.05 else
+                f"形状参数β={w.beta:.3f}≤{1.05}，未呈现耗损性退化特征（{w.stage}），"
+                f"不建议直接外推剩余寿命，应以状态监测与维保优化为主")
     else:
         out["predictable"] = False
         out["conclusion"] = "失效样本不足（<2），无法做威布尔寿命推断，请按型号/类别聚合后再评估"

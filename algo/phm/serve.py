@@ -313,8 +313,41 @@ def _alarm(aid: int, d: DeviceEventData, atype: str, level: int, msg: str,
             "status": 0, "statusName": "未处理"}
 
 
+def _device_intervals(dev: DeviceEventData) -> Tuple[List[float], List[float]]:
+    """从运行日志 + 故障时间戳构造**真实**故障间隔与右删失样本（单位：累计运行小时）.
+
+    评审 R-05：旧实现用 ``[run_hours / n_f] * n_f`` 复制平均间隔，所有间隔完全相同，
+    必然导致威布尔 β 撞搜索边界。这里改为按 ``run_date`` 累积运行小时，把每次故障
+    映射到当时的累计小时，再取相邻故障差。
+    """
+    logs = sorted([r for r in dev.run_logs
+                   if r.get("run_date") and r.get("run_hours") is not None],
+                  key=lambda r: str(r["run_date"]))
+    if not logs:
+        return [], []
+    hours = np.asarray([max(float(r.get("run_hours") or 0.0), 0.0) for r in logs], dtype=float)
+    cum = np.cumsum(hours)
+    dates = [str(r["run_date"])[:10] for r in logs]
+    total = float(cum[-1])
+
+    def cum_at(date_str: str) -> float:
+        d = str(date_str)[:10]
+        idx = int(np.searchsorted(np.asarray(dates), d, side="right")) - 1
+        return float(cum[idx]) if idx >= 0 else 0.0
+
+    fault_hours = sorted(cum_at(f.get("occur_time") or "") for f in dev.faults)
+    intervals: List[float] = []
+    prev = 0.0
+    for h in fault_hours:
+        if h > prev:
+            intervals.append(h - prev)
+            prev = h
+    censored = [max(total - prev, 0.0)] if total > prev else []
+    return intervals, censored
+
+
 def _count_intervals(pool: List[DeviceEventData]) -> int:
-    return sum(len(x.faults) for x in pool)
+    return sum(len(_device_intervals(x)[0]) for x in pool)
 
 
 def _reliability_for(d: DeviceEventData, all_devices: List[DeviceEventData]) -> dict:
@@ -323,7 +356,7 @@ def _reliability_for(d: DeviceEventData, all_devices: List[DeviceEventData]) -> 
     为什么必须聚合（research/notes-C 的核心工程结论）：实验室单台设备在观测期内
     故障次数常为 0~3 次，**逐台拟合威布尔没有统计意义**；把同类别设备合并、
     并**把未故障设备作为右删失样本计入**，才能得到有意义的 β、η 与 MTBF。
-    每台设备贡献"平均故障间隔 = 累计运行小时/故障次数"作为间隔样本；
+    每台设备按**真实故障时间戳**贡献相邻故障间隔；
     未故障设备贡献一个右删失观测。若类别内失效样本不足 2 个，则回退到全实验室范围
     （并在返回中如实标注聚合层级，避免让使用者误以为这是单台设备的结论）。
     """
@@ -336,12 +369,12 @@ def _reliability_for(d: DeviceEventData, all_devices: List[DeviceEventData]) -> 
     censored: List[float] = []
     repair_hours: List[float] = []
     for dev in pool:
+        ints, cens = _device_intervals(dev)
+        intervals.extend(ints)
+        censored.extend(cens)
+        repair_hours.extend([float(f.get("downtime_hours") or 0.0) for f in dev.faults])
         run_hours = float(sum(float(r.get("run_hours") or 0.0) for r in dev.run_logs))
-        n_f = len(dev.faults)
-        if n_f > 0:
-            intervals.extend([max(run_hours / n_f, 1.0)] * n_f)
-            repair_hours.extend([float(f.get("downtime_hours") or 0.0) for f in dev.faults])
-        else:
+        if not ints and not cens:
             censored.append(max(run_hours, 1.0))
     run_hours_self = float(sum(float(r.get("run_hours") or 0.0) for r in d.run_logs))
     faults_self = len(d.faults)
