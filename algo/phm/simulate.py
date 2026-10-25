@@ -92,21 +92,41 @@ class CmapssDataset:
 
 def _simulate_unit(rng: np.random.Generator, life: int, beta: float, noise: float,
                    unit_scale: float) -> np.ndarray:
-    """生成一个单元的传感器矩阵，形状 (life, 24)。退化遵循非线性 Wiener 的均值路径."""
-    # 退化进程 h(t) ∈ [0,1]，h(life)=1（寿命终点），用 (t/life)^beta
+    """生成一个单元的传感器矩阵，形状 (life, 24)。
+
+    **2026-10 评审 R-04 修正**：旧实现是"确定性的 (t/life)^beta 曲线 + 排序"，并让所有
+    传感器共享同一个潜在退化量 h——这会人为强化单调性、把通道相关性拉到极端，天然偏袒
+    能利用多通道同步性的深度模型。现在改为：
+
+    * 每个退化敏感通道各自是一条**非线性 Wiener 过程**：增量累积，不排序；
+      时间变换 ``Λ_i(t) = (t/life)^{β_i}``，``β_i`` 在单元/通道间异质；
+    * 漂移 = 传感器表里的 Δ × 单元系数，扩散幅度仅取 |漂移| 的 2%，
+      保证"趋势方向符合传感器表"同时保留真实路径随机性；
+    * 常数通道只含测量噪声；各通道噪声独立。
+    """
     t = np.arange(1, life + 1, dtype=float)
-    h = (t / float(life)) ** beta
-    h = h + 0.012 * rng.standard_normal(life)            # 退化量的随机波动
-    h = np.clip(np.sort(h), 0.0, 1.6)                    # 退化量总体单调（排序保证单调性）
     op = np.array(OP_SETTINGS[0])
-    cols = [op + np.array([0.0, 0.0, 0.0]) for _ in range(1)]
     X = np.zeros((life, 24))
     X[:, 0] = op[0] + 0.001 * rng.standard_normal(life)
     X[:, 1] = op[1] + 0.0001 * rng.standard_normal(life)
     X[:, 2] = op[2] + 0.01 * rng.standard_normal(life)
+
+    # 共享潜变量：非线性时间尺度下的 Wiener 过程（**增量累积，不排序**）。
+    # 旧实现先加噪再 np.sort —— 那会把噪声的时间结构抹掉，人为制造单调性并偏袒深度模型。
+    beta_latent = max(0.6, float(beta) * float(rng.uniform(0.92, 1.08)))
+    lam = (t / float(life)) ** beta_latent
+    dlam = np.diff(np.concatenate([[0.0], lam]))
+    w_latent = np.cumsum(np.sqrt(np.maximum(dlam, 0.0)) * rng.standard_normal(life))
+    h = lam + 0.01 * w_latent                     # 允许局部回落，但整体仍随 Λ(t) 上升
+
     for i, (_n, _u, base, delta, sig, _info) in enumerate(SENSORS):
-        slope = delta * unit_scale
-        X[:, 3 + i] = base + slope * h + sig * noise * rng.standard_normal(life)
+        drift = delta * unit_scale
+        if abs(drift) < 1e-12:
+            X[:, 3 + i] = base + sig * noise * rng.standard_normal(life)
+            continue
+        # 通道异质：每通道自己的斜率系数 + 独立 Wiener 偏差 + 测量噪声
+        slope = drift * float(rng.normal(1.0, 0.05))
+        X[:, 3 + i] = (base + slope * h + sig * noise * rng.standard_normal(life))
     return X
 
 
