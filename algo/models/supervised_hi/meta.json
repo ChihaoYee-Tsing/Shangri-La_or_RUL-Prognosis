@@ -1,0 +1,71 @@
+{
+  "modelName": "hi-sup-mlp-v1",
+  "kind": "mlp",
+  "featureVersion": "hi-sup-v1",
+  "featureNames": [
+    "hi_last",
+    "hi_first",
+    "hi_min",
+    "hi_mean",
+    "hi_std",
+    "hi_range",
+    "hi_norm_last",
+    "slope_all",
+    "slope_recent",
+    "slope_early",
+    "curvature",
+    "resid_std",
+    "monotonicity",
+    "trendability",
+    "log_days",
+    "hs_last",
+    "hs_delta",
+    "frac_below_90",
+    "frac_below_80",
+    "frac_below_70",
+    "est_days_to_thr",
+    "last_drop",
+    "dim_run",
+    "dim_maint",
+    "dim_fault",
+    "dim_env",
+    "dim_perf"
+  ],
+  "thresholdHi": 60.0,
+  "trainedAt": "2026-10-25 11:11:02",
+  "seed": 0,
+  "source": "synthetic-hi-first-passage",
+  "units": {
+    "fit": 71,
+    "val": 24,
+    "test": 24
+  },
+  "rows": {
+    "fit": 568,
+    "val": 192,
+    "test": 192
+  },
+  "metrics": {
+    "ridge": {
+      "valRmse": 80.9804,
+      "valMae": 51.2584,
+      "testRmse": 63.219,
+      "testMae": 45.0933
+    },
+    "mlp": {
+      "valRmse": 74.9484,
+      "valMae": 37.7338,
+      "testRmse": 32.9514,
+      "testMae": 20.5543
+    }
+  },
+  "selected": "mlp",
+  "interval": {
+    "q05": -76.7323,
+    "q50": -2.7836,
+    "q95": 111.6722,
+    "covered": 0.974
+  },
+  "target": "days_to_hi_below_threshold",
+  "note": "监督学习：HI/HS 由 Java 提供；训练标签为首达阈值剩余天数。合成轨迹来自随机效应 Wiener 的 HI 投影，真实数据请用 --hi-csv 重训。"
+}

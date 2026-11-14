@@ -1,0 +1,14 @@
+PASS anonymous device read is denied
+PASS login token cannot read with another tenant header
+PASS fresh asset and generated idempotent SQL 4
+PASS concurrent run-log replay, downward correction, range validation
+PASS measurement replay, late arrival, quality and malformed items
+PASS event deduplication, late recovery, foreign fault validation
+PASS inputs → HI 55.37 → persisted RUL 0.1988 DAY → alarm/page (2)
+PASS persisted day counts/means and quality exclusion 2:0.025 1:0.13
+PASS model create/read preserves identifiers and display text
+PASS Quartz execution phmHealthIndexJob {"1":"健康评分计算完成，成功 4 台","121":"健康评分计算完成，成功 0 台","122":"健康评分计算完成，成功 0 台"}
+PASS Quartz execution phmRulPredictJob {"1":"剩余寿命预测完成，成功 1 台","121":"剩余寿命预测完成，成功 0 台","122":"剩余寿命预测完成，成功 0 台"}
+PASS Quartz execution phmAlarmScanJob {"1":"告警扫描完成，新增告警 2 条","121":"告警扫描完成，新增告警 0 条","122":"告警扫描完成，新增告警 0 条"}
+PASS dual invocation Java=0.0 Python=320.099 model=hi-sup-mlp-v1 selected=WIENER
+PASS mismatched Python training threshold falls back to Java and keeps the requested threshold
